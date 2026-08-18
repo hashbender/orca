@@ -173,6 +173,7 @@ function normalizeVmRecipes(value: unknown): VmRecipeParseResult {
         })
         return null
       }
+      const adopt = asTrimmedString(record.adopt)
       const suspend = asTrimmedString(record.suspend)
       const resume = asTrimmedString(record.resume)
       const destroyValue = asTrimmedString(record.destroy) ?? asTrimmedString(record.cleanup)
@@ -183,6 +184,7 @@ function normalizeVmRecipes(value: unknown): VmRecipeParseResult {
         create,
         ...(checkoutMode ? { checkoutMode } : {}),
         ...(description ? { description } : {}),
+        ...(adopt ? { adopt } : {}),
         ...(suspend ? { suspend } : {}),
         ...(resume ? { resume } : {}),
         ...(destroyValue && !destroyDisabled ? { destroy: destroyValue } : {}),

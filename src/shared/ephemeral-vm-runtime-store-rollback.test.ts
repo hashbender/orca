@@ -11,6 +11,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import {
   getEphemeralVmRuntimeFeatureStorePath,
   MAX_EPHEMERAL_VM_RUNTIME_FEATURE_STORE_FILE_BYTES
@@ -93,6 +94,16 @@ function provisionedRootRecord(): EphemeralVmRuntimeRecord {
   })
 }
 
+const PreviousSshTargetSchema = z
+  .object({
+    label: z.string(),
+    host: z.string(),
+    port: z.number(),
+    username: z.string(),
+    identityFile: z.string().optional()
+  })
+  .strict()
+
 describe('ephemeral VM runtime store rollback projection', () => {
   const tempDirs: string[] = []
 
@@ -131,6 +142,39 @@ describe('ephemeral VM runtime store rollback projection', () => {
 
     expect(readFileSync(getEphemeralVmRuntimeStorePath(userDataPath), 'utf8')).toBe(expected)
     expect(existsSync(getEphemeralVmRuntimeFeatureStorePath(userDataPath))).toBe(false)
+  })
+
+  it('restores certificates after a previous strict target schema updates the runtime', () => {
+    const userDataPath = makeUserDataPath()
+    const runtime = runtimeRecord({
+      recipeResult: {
+        ...runtimeRecord().recipeResult,
+        connection: {
+          type: 'ssh',
+          projectRoot: '/workspace/ordinary',
+          target: {
+            label: 'Ordinary VM',
+            host: 'ordinary.example.com',
+            port: 22,
+            username: 'developer',
+            identityFile: '/keys/orca',
+            certificateFile: '/keys/orca-cert.pub',
+            certificateRefreshCommand: 'refresh orca certificate'
+          }
+        }
+      }
+    })
+    upsertEphemeralVmRuntime(userDataPath, runtime)
+    const storePath = getEphemeralVmRuntimeStorePath(userDataPath)
+    const persisted = JSON.parse(readFileSync(storePath, 'utf8'))
+
+    PreviousSshTargetSchema.parse(persisted.runtimes[0].recipeResult.connection.target)
+    persisted.runtimes[0] = { ...persisted.runtimes[0], status: 'suspended', updatedAt: 2_000 }
+    writeFileSync(storePath, JSON.stringify(persisted))
+
+    expect(listEphemeralVmRuntimes(userDataPath)).toEqual([
+      { ...runtime, status: 'suspended', updatedAt: 2_000 }
+    ])
   })
 
   it('projects an explicit ordinary checkout mode without changing its current meaning', () => {

@@ -1,4 +1,5 @@
 import type { SshConnection } from './ssh-connection'
+import { ensureFreshSshCertificate } from './ssh-certificate-refresh'
 import {
   startSystemSshPortForwardProcess,
   systemSshForwardError
@@ -16,6 +17,7 @@ export class SystemSshPortForwardProvider implements SshPortForwardProvider {
 
   async start(conn: SshConnection, options: PortForwardStartOptions): Promise<StartedPortForward> {
     const target = conn.getTarget()
+    await ensureFreshSshCertificate(target)
     const resolvedConfig = conn.getSystemSshResolvedConfig()
     const forward = resolvedConfig
       ? await startSystemSshPortForwardProcess(

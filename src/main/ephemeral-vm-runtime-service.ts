@@ -14,11 +14,13 @@ import {
   type EphemeralVmRecipeStartSuccess
 } from './ephemeral-vm-recipe-runner'
 import { cleanupFailedEphemeralVmStart } from './ephemeral-vm-failed-start-cleanup'
+import { prepareEphemeralVmCompatibilityPersistence } from './ephemeral-vm-runtime-provisioning-persistence'
 import {
-  persistProvisionedEphemeralVmRuntime,
-  prepareEphemeralVmCompatibilityPersistence
-} from './ephemeral-vm-runtime-provisioning-persistence'
+  listAdoptedRecipeUserData,
+  persistAdoptedEphemeralVmRuntime
+} from './ephemeral-vm-runtime-adoption'
 import { getProvisionedRootResumeIntegrityError } from './ephemeral-vm-resume-integrity'
+import { compensateFailedEphemeralVmResume } from './ephemeral-vm-resume-compensation'
 import { runControlledEphemeralVmRuntimeCleanup } from './ephemeral-vm-runtime-cleanup-control'
 
 export { stopEphemeralVmRuntimeCleanup } from './ephemeral-vm-runtime-cleanup-control'
@@ -120,7 +122,8 @@ export async function provisionEphemeralVmRuntime(
     },
     signal: args.signal,
     onStdout: args.onStdout,
-    onStderr: args.onStderr
+    onStderr: args.onStderr,
+    adoptedRecipeUserData: listAdoptedRecipeUserData(args.userDataPath, args.recipe.id)
   })
   if (!start.ok) {
     if (start.recipeResult) {
@@ -132,7 +135,7 @@ export async function provisionEphemeralVmRuntime(
     return { ok: false, start }
   }
 
-  const runtime = await persistProvisionedEphemeralVmRuntime(args, start, compatibility)
+  const runtime = await persistAdoptedEphemeralVmRuntime(args, start, compatibility)
 
   return { ok: true, start, runtime }
 }
@@ -256,22 +259,14 @@ export async function resumeEphemeralVmRuntime(
   })
 
   if (!resume.ok) {
-    const failed = updateEphemeralVmRuntimeStatus(args.userDataPath, existing.id, {
-      status: 'resume_failed',
-      updatedAt: Date.now()
-    })
-    return { ok: false, runtime: failed, error: resume.error }
+    return compensateFailedEphemeralVmResume(args, existing, resume.error)
   }
 
   const resumeIntegrityError = resume.skipped
     ? null
     : getProvisionedRootResumeIntegrityError(existing.recipeResult, resume.result)
   if (resumeIntegrityError) {
-    const failed = updateEphemeralVmRuntimeStatus(args.userDataPath, existing.id, {
-      status: 'resume_failed',
-      updatedAt: Date.now()
-    })
-    return { ok: false, runtime: failed, error: resumeIntegrityError }
+    return compensateFailedEphemeralVmResume(args, existing, resumeIntegrityError)
   }
 
   const runtime = updateEphemeralVmRuntimeStatus(args.userDataPath, existing.id, {

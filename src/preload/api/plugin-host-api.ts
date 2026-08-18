@@ -59,7 +59,7 @@ export type PluginHostListEntry = {
     name: string
     description?: string
     commands: {
-      phase: 'create' | 'suspend' | 'resume' | 'destroy'
+      phase: 'create' | 'adopt' | 'suspend' | 'resume' | 'destroy'
       command: string
     }[]
   }[]

@@ -69,7 +69,7 @@ export type PluginListEntry = {
     id: string
     name: string
     description?: string
-    commands: { phase: 'create' | 'suspend' | 'resume' | 'destroy'; command: string }[]
+    commands: { phase: 'create' | 'adopt' | 'suspend' | 'resume' | 'destroy'; command: string }[]
   }[]
   restarts: number
   blockedByKillList?: { reason: string; advisoryUrl?: string }

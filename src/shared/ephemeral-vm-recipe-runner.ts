@@ -2,12 +2,17 @@ import type { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import type { OrcaVmRecipe } from './orca-yaml-hook-types'
-import { parseEphemeralVmRecipeResult, type EphemeralVmRecipeResult } from './ephemeral-vm-recipes'
+import {
+  parseEphemeralVmRecipeResult,
+  type EphemeralVmRecipeResult,
+  type JsonValue
+} from './ephemeral-vm-recipes'
 import {
   getEphemeralVmRecipeCheckoutModeError,
   getEphemeralVmRecipeResultSchemaVersion
 } from './ephemeral-vm-recipe-checkout-mode'
 import { runRecipeCommand } from './ephemeral-vm-recipe-process'
+import { getEphemeralVmRecipeStartProcessFailure } from './ephemeral-vm-recipe-start-process-failure'
 import { getEphemeralVmRecipeDestroyFailure } from './ephemeral-vm-recipe-destroy-result'
 import {
   buildEphemeralVmRecipeCleanupPayload,
@@ -19,6 +24,7 @@ export {
   buildEphemeralVmRecipeCleanupPayload,
   type EphemeralVmRecipeCleanupPayload
 } from './ephemeral-vm-recipe-lifecycle-payload'
+export { runEphemeralVmRecipeAdopt } from './ephemeral-vm-recipe-adoption-runner'
 
 export type EphemeralVmRecipeContext = {
   instanceId?: string
@@ -39,6 +45,7 @@ export type EphemeralVmRecipeStartArgs = {
   repoPath: string
   context?: Partial<Omit<EphemeralVmRecipeContext, 'recipeId' | 'repoPath'>>
   env?: NodeJS.ProcessEnv
+  adoptedRecipeUserData?: JsonValue[]
   maxCaptureBytes?: number
   signal?: AbortSignal
   onStdout?: (chunk: string) => void
@@ -117,6 +124,7 @@ export async function runEphemeralVmRecipeStart(
     mode: 'create',
     resultSchemaVersion: getEphemeralVmRecipeResultSchemaVersion(args.recipe),
     env: args.env,
+    adoptedRecipeUserData: args.adoptedRecipeUserData,
     maxCaptureBytes: args.maxCaptureBytes,
     signal: args.signal,
     onStdout: args.onStdout,
@@ -124,13 +132,9 @@ export async function runEphemeralVmRecipeStart(
     spawnCommand: args.spawnCommand
   })
 
-  if (processResult.exitCode !== 0) {
-    return {
-      ok: false,
-      context,
-      error: `Recipe exited with code ${processResult.exitCode ?? 'unknown'}.`,
-      ...processResult
-    }
+  const processFailure = getEphemeralVmRecipeStartProcessFailure(context, processResult)
+  if (processFailure) {
+    return processFailure
   }
 
   const parsed = parseEphemeralVmRecipeResult(processResult.stdout)
@@ -316,8 +320,7 @@ function buildRecipeContext(
 }
 
 function validateRepoPath(repoPath: string): void {
-  const stat = statSync(repoPath)
-  if (!stat.isDirectory()) {
+  if (!statSync(repoPath).isDirectory()) {
     throw new Error(`Recipe repo path is not a directory: ${repoPath}`)
   }
 }

@@ -46,6 +46,9 @@ export function doctorEphemeralVmRecipe(args: {
   }
 
   checks.push(checkCommandPath(args.repoPath, recipe.create, 'recipe.create'))
+  if (recipe.adopt) {
+    checks.push(checkCommandPath(args.repoPath, recipe.adopt, 'recipe.adopt'))
+  }
   if (recipe.destroyDisabled) {
     checks.push({
       id: 'recipe.destroy',

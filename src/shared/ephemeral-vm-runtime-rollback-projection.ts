@@ -8,15 +8,31 @@ export function projectRuntimeForRollback(
   runtime: EphemeralVmRuntimeRecord
 ): EphemeralVmRuntimeRecord {
   const recipe = runtime.recipe
-    ? (({ checkoutMode: _checkoutMode, ...rollbackRecipe }) => rollbackRecipe)(runtime.recipe)
+    ? (({ adopt: _adopt, checkoutMode: _checkoutMode, ...rollbackRecipe }) => rollbackRecipe)(
+        runtime.recipe
+      )
     : undefined
-  const recipeResult =
+  const currentResult =
     runtime.recipeResult.schemaVersion === 2
       ? (({ checkoutMode: _checkoutMode, ...rollbackResult }) => ({
           ...rollbackResult,
           schemaVersion: 1 as const
         }))(runtime.recipeResult)
       : runtime.recipeResult
+  const recipeResult =
+    'connection' in currentResult && currentResult.connection.type === 'ssh'
+      ? {
+          ...currentResult,
+          connection: {
+            ...currentResult.connection,
+            target: (({
+              certificateFile: _certificateFile,
+              certificateRefreshCommand: _certificateRefreshCommand,
+              ...target
+            }) => target)(currentResult.connection.target)
+          }
+        }
+      : currentResult
   return RollbackEphemeralVmRuntimeRecordSchema.parse({
     ...runtime,
     ...(recipe ? { recipe } : {}),

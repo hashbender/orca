@@ -39,12 +39,45 @@ export function redactEphemeralVmRecipeDiagnosticText(text: string): string {
   if (!text) {
     return text
   }
-  return stripCredentialsFromMessage(text)
+  const parsed = redactDiagnosticJson(text)
+  return stripCredentialsFromMessage(parsed ?? text)
     .replace(/orca:\/\/pair\?code=[A-Za-z0-9_-]+/g, 'orca://pair?code=[redacted]')
     .replace(
-      /("(?:pairingCode|deviceToken|publicKeyB64|token|secret|password|apiKey|accessToken|identityFile|identityAgent|proxyCommand)"\s*:\s*)"[^"]*"/gi,
+      /("(?:pairingCode|deviceToken|publicKeyB64|token|secret|password|apiKey|accessToken|identityFile|certificateFile|certificateRefreshCommand|identityAgent|proxyCommand)"\s*:\s*)"(?:\\[\s\S]|[^"\\])*"/gi,
       '$1"[redacted]"'
     )
+}
+
+function redactDiagnosticJson(text: string): string | null {
+  try {
+    return JSON.stringify(redactDiagnosticJsonValue(JSON.parse(text) as JsonValue))
+  } catch {
+    return null
+  }
+}
+
+function redactDiagnosticJsonValue(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) {
+    return value.map(redactDiagnosticJsonValue)
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        key,
+        isDiagnosticSecretKey(key) ? '[redacted]' : redactDiagnosticJsonValue(entry)
+      ])
+    )
+  }
+  return value
+}
+
+function isDiagnosticSecretKey(key: string): boolean {
+  return (
+    isSecretKey(key) ||
+    /^(pairingCode|deviceToken|publicKeyB64|identityFile|certificateFile|certificateRefreshCommand|identityAgent|proxyCommand)$/i.test(
+      key
+    )
+  )
 }
 
 export function redactEphemeralVmRecipeResultForDiagnostics(
@@ -74,6 +107,10 @@ function redactConnection(connection: EphemeralVmRecipeConnection): EphemeralVmR
     target: {
       ...connection.target,
       ...(connection.target.identityFile ? { identityFile: '[redacted-path]' } : {}),
+      ...(connection.target.certificateFile ? { certificateFile: '[redacted-path]' } : {}),
+      ...(connection.target.certificateRefreshCommand
+        ? { certificateRefreshCommand: '[redacted]' }
+        : {}),
       ...(connection.target.identityAgent ? { identityAgent: '[redacted-path]' } : {}),
       ...(connection.target.proxyCommand ? { proxyCommand: '[redacted]' } : {})
     }

@@ -25,13 +25,13 @@ import {
   buildEphemeralVmRecipeCleanupPayload
 } from '../ephemeral-vm-recipe-runner'
 import {
-  connectRuntimeOwnedSshTarget,
   disconnectRuntimeOwnedSshTarget,
   removeRuntimeOwnedSshTarget
 } from '../ephemeral-vm-runtime-ssh'
 import { getRuntimeRecipeContext } from './ephemeral-vm-recipe-context'
 import { invalidateRuntimeEnvironmentTransport } from './runtime-environments'
 import { attachEphemeralVmRuntimeToWorkspace } from '../ephemeral-vm-runtime-attachment'
+import { connectResumedEphemeralVmSsh } from '../ephemeral-vm-resume-ssh-connection'
 
 export type EphemeralVmCleanupCommandResult = {
   runtimeId: string
@@ -227,21 +227,13 @@ export function registerEphemeralVmRuntimeHandlers(store: Store): void {
       }
       const connection = getEphemeralVmRecipeResultConnection(result.runtime.recipeResult)
       if (!result.skipped && connection.type === 'ssh') {
-        try {
-          const ssh = await connectRuntimeOwnedSshTarget({
-            runtimeId: result.runtime.id,
-            connection
-          })
-          return updateEphemeralVmRuntimeStatus(userDataPath, result.runtime.id, {
-            connectionMode: 'ssh',
-            sshTargetId: ssh.targetId
-          })
-        } catch (error) {
-          updateEphemeralVmRuntimeStatus(userDataPath, result.runtime.id, {
-            status: 'resume_failed'
-          })
-          throw error
-        }
+        return connectResumedEphemeralVmSsh({
+          userDataPath,
+          repoPath: recipeContext.repo.repo.path,
+          recipe: recipeContext.recipe,
+          runtime: result.runtime,
+          connection
+        })
       }
       return result.runtime
     }

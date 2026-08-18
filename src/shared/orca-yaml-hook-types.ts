@@ -35,6 +35,7 @@ export type OrcaVmRecipe = {
   create: string
   checkoutMode?: EphemeralVmCheckoutMode
   description?: string
+  adopt?: string
   suspend?: string
   resume?: string
   destroy?: string

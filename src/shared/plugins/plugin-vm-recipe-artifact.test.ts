@@ -13,6 +13,7 @@ describe('plugin VM recipe artifacts', () => {
         name: 'Cloud Sandbox',
         checkoutMode: 'provisioned-root',
         create: './scripts/create.sh',
+        adopt: './scripts/adopt.sh',
         suspend: './scripts/suspend.sh',
         resume: './scripts/resume.sh',
         destroy: './scripts/destroy.sh'
@@ -26,6 +27,7 @@ describe('plugin VM recipe artifacts', () => {
     })
     expect(listPluginVmRecipeCommands(recipe)).toEqual([
       { phase: 'create', command: './scripts/create.sh' },
+      { phase: 'adopt', command: './scripts/adopt.sh' },
       { phase: 'suspend', command: './scripts/suspend.sh' },
       { phase: 'resume', command: './scripts/resume.sh' },
       { phase: 'destroy', command: './scripts/destroy.sh' }

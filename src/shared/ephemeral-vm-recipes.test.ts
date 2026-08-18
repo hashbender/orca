@@ -100,6 +100,8 @@ describe('parseEphemeralVmRecipeResult', () => {
             host: 'sandbox.example.com',
             port: 22,
             username: 'root',
+            certificateFile: '/certs/sandbox-cert.pub',
+            certificateRefreshCommand: 'sandbox refresh-cert sandbox-123',
             proxyCommand: 'sandbox ssh-proxy sandbox-123'
           }
         },
@@ -119,6 +121,8 @@ describe('parseEphemeralVmRecipeResult', () => {
             host: 'sandbox.example.com',
             port: 22,
             username: 'root',
+            certificateFile: '/certs/sandbox-cert.pub',
+            certificateRefreshCommand: 'sandbox refresh-cert sandbox-123',
             proxyCommand: 'sandbox ssh-proxy sandbox-123'
           }
         },
@@ -278,13 +282,20 @@ describe('parseEphemeralVmRecipeResult', () => {
           pairingCode,
           token: 'provider-token',
           identityFile: '/secret/key',
+          certificateFile: '/secret/key-cert.pub',
+          certificateRefreshCommand: 'provider refresh secret',
           proxyCommand: 'provider token',
           ok: true
         })
       )
     ).toBe(
-      '{"pairingCode":"[redacted]","token":"[redacted]","identityFile":"[redacted]","proxyCommand":"[redacted]","ok":true}'
+      '{"pairingCode":"[redacted]","token":"[redacted]","identityFile":"[redacted]","certificateFile":"[redacted]","certificateRefreshCommand":"[redacted]","proxyCommand":"[redacted]","ok":true}'
     )
+    expect(
+      redactEphemeralVmRecipeDiagnosticText(
+        '{"certificateRefreshCommand":"provider \\"secret-token\\" refresh","ok":true}'
+      )
+    ).toBe('{"certificateRefreshCommand":"[redacted]","ok":true}')
     expect(
       redactEphemeralVmRecipeDiagnosticText(
         'clone https://recipe-user:recipe-token@git.example.com/team/repo.git'
@@ -323,6 +334,8 @@ describe('parseEphemeralVmRecipeResult', () => {
             port: 22,
             username: 'root',
             identityFile: '/secret/key',
+            certificateFile: '/secret/key-cert.pub',
+            certificateRefreshCommand: 'provider refresh sandbox-123',
             identityAgent: '/secret/agent.sock',
             proxyCommand: 'provider ssh-proxy sandbox-123'
           }
@@ -339,6 +352,8 @@ describe('parseEphemeralVmRecipeResult', () => {
           port: 22,
           username: 'root',
           identityFile: '[redacted-path]',
+          certificateFile: '[redacted-path]',
+          certificateRefreshCommand: '[redacted]',
           identityAgent: '[redacted-path]',
           proxyCommand: '[redacted]'
         }

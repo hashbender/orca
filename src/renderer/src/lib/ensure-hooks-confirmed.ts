@@ -53,6 +53,7 @@ function getVmRecipeTrustContent(yamlHooks: OrcaHooks | null): string {
         `name: ${recipe.name}`,
         recipe.description ? `description: ${recipe.description}` : null,
         `create: ${recipe.create}`,
+        recipe.adopt ? `adopt: ${recipe.adopt}` : null,
         recipe.suspend ? `suspend: ${recipe.suspend}` : null,
         recipe.resume ? `resume: ${recipe.resume}` : null,
         recipe.destroyDisabled

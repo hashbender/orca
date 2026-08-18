@@ -38,6 +38,7 @@ const EphemeralVmRuntimeRecipeSchema = z
     create: z.string().min(1),
     checkoutMode: z.enum(['orca-worktree', 'provisioned-root']).optional(),
     description: z.string().min(1).optional(),
+    adopt: z.string().min(1).optional(),
     suspend: z.string().min(1).optional(),
     resume: z.string().min(1).optional(),
     destroy: z.string().min(1).optional(),

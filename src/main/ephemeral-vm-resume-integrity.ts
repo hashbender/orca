@@ -38,6 +38,8 @@ const SSH_OWNERSHIP_FIELDS = [
   'configHost',
   'username',
   'identityFile',
+  'certificateFile',
+  'certificateRefreshCommand',
   'identityAgent',
   'identitiesOnly',
   'proxyCommand',

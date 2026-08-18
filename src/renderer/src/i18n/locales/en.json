@@ -10926,7 +10926,8 @@
           "resume": "Resume",
           "destroy": "Destroy",
           "heading": "VM recipe commands",
-          "commandLabel": "{{value0}} · {{value1}} command"
+          "commandLabel": "{{value0}} · {{value1}} command",
+          "adopt": "Adopt"
         },
         "pluginError": {
           "installManifestMissing": "No readable orca-plugin.json was found. Choose the plugin's root folder.",

@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { EphemeralVmRecipeContext } from './ephemeral-vm-recipe-runner'
+import type { JsonValue } from './ephemeral-vm-recipes'
 
 const DEFAULT_MAX_CAPTURE_BYTES = 1024 * 1024
 const CANCEL_FORCE_KILL_DELAY_MS = 5_000
@@ -26,10 +27,11 @@ export async function runRecipeCommand(args: {
   command: string
   repoPath: string
   context: EphemeralVmRecipeContext
-  mode: 'create' | 'suspend' | 'resume' | 'destroy'
+  mode: 'create' | 'adopt' | 'suspend' | 'resume' | 'destroy'
   resultSchemaVersion: 1 | 2
   stdin?: string
   env?: NodeJS.ProcessEnv
+  adoptedRecipeUserData?: JsonValue[]
   maxCaptureBytes?: number
   signal?: AbortSignal
   onStdout?: (chunk: string) => void
@@ -45,7 +47,13 @@ export async function runRecipeCommand(args: {
       child = spawnCommand(args.command, {
         cwd: args.repoPath,
         detached: process.platform !== 'win32',
-        env: buildRecipeEnv(args.env, args.mode, args.context, args.resultSchemaVersion),
+        env: buildRecipeEnv(
+          args.env,
+          args.mode,
+          args.context,
+          args.resultSchemaVersion,
+          args.adoptedRecipeUserData
+        ),
         shell: true,
         windowsHide: true
       }) as ChildProcessWithoutNullStreams
@@ -163,14 +171,16 @@ function killRecipeProcess(child: ChildProcessWithoutNullStreams, force = false)
 
 function buildRecipeEnv(
   env: NodeJS.ProcessEnv | undefined,
-  mode: 'create' | 'suspend' | 'resume' | 'destroy',
+  mode: 'create' | 'adopt' | 'suspend' | 'resume' | 'destroy',
   context: EphemeralVmRecipeContext,
-  resultSchemaVersion: 1 | 2
+  resultSchemaVersion: 1 | 2,
+  adoptedRecipeUserData?: JsonValue[]
 ): NodeJS.ProcessEnv {
   return {
     ...process.env,
     ...env,
     ORCA_VM_MODE: mode,
+    ORCA_VM_PARENT_PID: String(process.pid),
     ORCA_VM_INSTANCE_ID: context.instanceId ?? '',
     ORCA_RECIPE_ID: context.recipeId,
     ORCA_PROJECT_ID: context.projectId ?? '',
@@ -182,6 +192,9 @@ function buildRecipeEnv(
     ORCA_REPO_REF: context.ref ?? '',
     ORCA_REPO_REF_HEAD: context.expectedRefHead ?? '',
     ORCA_RECIPE_RESULT_SCHEMA_VERSION: String(resultSchemaVersion),
+    ...(adoptedRecipeUserData
+      ? { ORCA_VM_ADOPTED_RECIPE_USER_DATA: JSON.stringify(adoptedRecipeUserData) }
+      : {}),
     ORCA_VERSION: context.orcaVersion ?? ''
   }
 }

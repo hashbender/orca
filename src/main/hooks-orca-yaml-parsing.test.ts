@@ -173,6 +173,7 @@ describe('parseOrcaYaml', () => {
       '    checkoutMode: provisioned-root',
       '    description: Starts a per-workspace VM.',
       '    create: ./scripts/orca-vm/start-cloud-sandbox.sh',
+      '    adopt: ./scripts/orca-vm/adopt-cloud-sandbox.sh',
       '    suspend: ./scripts/orca-vm/suspend-cloud-sandbox.sh',
       '    resume: ./scripts/orca-vm/resume-cloud-sandbox.sh',
       '    destroy: ./scripts/orca-vm/destroy-cloud-sandbox.sh'
@@ -187,6 +188,7 @@ describe('parseOrcaYaml', () => {
           checkoutMode: 'provisioned-root',
           description: 'Starts a per-workspace VM.',
           create: './scripts/orca-vm/start-cloud-sandbox.sh',
+          adopt: './scripts/orca-vm/adopt-cloud-sandbox.sh',
           suspend: './scripts/orca-vm/suspend-cloud-sandbox.sh',
           resume: './scripts/orca-vm/resume-cloud-sandbox.sh',
           destroy: './scripts/orca-vm/destroy-cloud-sandbox.sh'

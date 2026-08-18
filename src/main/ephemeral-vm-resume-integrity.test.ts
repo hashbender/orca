@@ -19,6 +19,8 @@ describe('getProvisionedRootResumeIntegrityError', () => {
     ['config host', { configHost: 'other-alias' }],
     ['username', { username: 'other-user' }],
     ['identity file', { identityFile: '/keys/other' }],
+    ['certificate file', { certificateFile: '/keys/other-cert.pub' }],
+    ['certificate refresh command', { certificateRefreshCommand: 'refresh other' }],
     ['identity agent', { identityAgent: '/agents/other' }],
     ['identities-only setting', { identitiesOnly: true }],
     ['proxy command', { proxyCommand: 'ssh proxy' }],
@@ -59,6 +61,8 @@ function provisionedSshResult(target: Partial<RecipeSshTarget> = {}): EphemeralV
         port: 22,
         username: 'orca',
         identityFile: '/keys/orca',
+        certificateFile: '/keys/orca-cert.pub',
+        certificateRefreshCommand: 'refresh orca',
         identityAgent: '/agents/orca',
         ...target
       }

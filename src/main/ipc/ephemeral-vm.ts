@@ -190,7 +190,7 @@ export function registerEphemeralVmHandlers(store: Store, pluginService?: Plugin
           ...(sourceRef ? { ref: sourceRef } : {}),
           ...(expectedRefHead ? { expectedRefHead } : {}),
           ...(controller ? { signal: controller.signal } : {}),
-          onStdout: (chunk) => sendProvisionEvent('stdout', chunk),
+          // Recipe stdout is the structured result; publish it only after whole-value redaction.
           onStderr: (chunk) => sendProvisionEvent('stderr', chunk)
         })
         if (!result.ok) {

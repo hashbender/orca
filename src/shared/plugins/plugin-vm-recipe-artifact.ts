@@ -17,6 +17,7 @@ const pluginVmRecipeArtifactSchema = z
     description: z.string().trim().min(1).max(1024).optional(),
     checkoutMode: z.enum(['orca-worktree', 'provisioned-root']).optional(),
     create: recipeCommandSchema,
+    adopt: recipeCommandSchema.optional(),
     suspend: recipeCommandSchema.optional(),
     resume: recipeCommandSchema.optional(),
     destroy: z.union([recipeCommandSchema, z.literal('none')]).optional()
@@ -33,7 +34,7 @@ const pluginVmRecipeArtifactSchema = z
   })
 
 export type PluginVmRecipeCommand = {
-  phase: 'create' | 'suspend' | 'resume' | 'destroy'
+  phase: 'create' | 'adopt' | 'suspend' | 'resume' | 'destroy'
   command: string
 }
 
@@ -46,6 +47,7 @@ export function parsePluginVmRecipeArtifact(raw: string): OrcaVmRecipe {
     create: parsed.create,
     ...(parsed.checkoutMode ? { checkoutMode: parsed.checkoutMode } : {}),
     ...(parsed.description ? { description: parsed.description } : {}),
+    ...(parsed.adopt ? { adopt: parsed.adopt } : {}),
     ...(parsed.suspend ? { suspend: parsed.suspend } : {}),
     ...(parsed.resume ? { resume: parsed.resume } : {}),
     ...(parsed.destroy && !destroyDisabled ? { destroy: parsed.destroy } : {}),
@@ -56,6 +58,7 @@ export function parsePluginVmRecipeArtifact(raw: string): OrcaVmRecipe {
 export function listPluginVmRecipeCommands(recipe: OrcaVmRecipe): PluginVmRecipeCommand[] {
   return [
     { phase: 'create', command: recipe.create },
+    ...(recipe.adopt ? [{ phase: 'adopt' as const, command: recipe.adopt }] : []),
     ...(recipe.suspend ? [{ phase: 'suspend' as const, command: recipe.suspend }] : []),
     ...(recipe.resume ? [{ phase: 'resume' as const, command: recipe.resume }] : []),
     ...(recipe.destroy
