@@ -755,7 +755,7 @@ describe('registerEphemeralVmHandlers', () => {
     })
   })
 
-  it('streams provision logs and cancels an active provision', async () => {
+  it('buffers provision logs and cancels an active provision', async () => {
     const userDataPath = makeDir('orca-ephemeral-vm-ipc-user-data-')
     const repoPath = makeDir('orca-ephemeral-vm-ipc-repo-')
     getPathMock.mockReturnValue(userDataPath)
@@ -794,20 +794,22 @@ describe('registerEphemeralVmHandlers', () => {
       provisionId: 'provision-1'
     } as never) as Promise<{ ok: boolean; error?: string }>
 
-    await vi.waitFor(() =>
-      expect(sender.send).toHaveBeenCalledWith('ephemeralVm:provisionEvent', {
-        provisionId: 'provision-1',
-        stream: 'stderr',
-        chunk: 'creating sandbox\n'
-      })
-    )
-    const cancelled = await handlers.get('ephemeralVm:cancelProvision')?.(null, {
-      provisionId: 'provision-1'
-    } as never)
+    let cancelled: unknown
+    await vi.waitFor(async () => {
+      cancelled = await handlers.get('ephemeralVm:cancelProvision')?.(null, {
+        provisionId: 'provision-1'
+      } as never)
+      expect(cancelled).toEqual({ cancelled: true })
+    })
     const result = await provision
 
     expect(cancelled).toEqual({ cancelled: true })
     expect(result.ok).toBe(false)
+    expect(sender.send).toHaveBeenCalledWith('ephemeralVm:provisionEvent', {
+      provisionId: 'provision-1',
+      stream: 'stderr',
+      chunk: 'creating sandbox\n'
+    })
   })
 
   it('redacts recipe stdout when provisioning fails', async () => {

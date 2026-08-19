@@ -214,6 +214,17 @@ describe('spawnSystemSsh', () => {
     expect(args).toContain('/home/user/.ssh/id_ed25519')
   })
 
+  it('includes OpenSSH certificate file option', () => {
+    spawnSystemSsh(createTarget({ certificateFile: '/home/user/.ssh/id_ed25519-cert.pub' }))
+
+    const args = spawnMock.mock.calls[0][1] as string[]
+    expect(args).toContain('-o')
+    expect(args).toContain('CertificateFile=/home/user/.ssh/id_ed25519-cert.pub')
+    expect(args).toContain('-S')
+    expect(args).toContain('none')
+    expectNoOrcaControlMasterArgs(args)
+  })
+
   it('includes identity agent option', () => {
     spawnSystemSsh(createTarget({ identityAgent: '/home/user/.1password/agent.sock' }))
 
@@ -254,6 +265,7 @@ describe('spawnSystemSsh', () => {
         port: 2222,
         username: 'deploy',
         identityFile: '/tmp/key',
+        certificateFile: '/tmp/key-cert.pub',
         identityAgent: '/tmp/agent.sock',
         proxyCommand: 'ignored'
       })
@@ -264,6 +276,7 @@ describe('spawnSystemSsh', () => {
     expect(args).not.toContain('resolved.example.com')
     expect(args).not.toContain('-p')
     expect(args).not.toContain('-i')
+    expect(args).not.toContain('CertificateFile=/tmp/key-cert.pub')
     expect(args).not.toContain('IdentityAgent=/tmp/agent.sock')
     expect(args).not.toContain('ProxyCommand=ignored')
   })

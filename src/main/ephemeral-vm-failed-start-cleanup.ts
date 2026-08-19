@@ -69,7 +69,7 @@ async function getCleanupError(
       recipe: args.recipe,
       context: start.context,
       recipeResult: start.recipeResult,
-      signal: args.signal,
+      ...(args.signal && !args.signal.aborted ? { signal: args.signal } : {}),
       onStdout: args.onStdout,
       onStderr: args.onStderr
     })

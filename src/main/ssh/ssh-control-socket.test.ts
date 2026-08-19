@@ -114,6 +114,13 @@ describe.skipIf(process.platform === 'win32')('getControlSocketPath', () => {
     expect(after).not.toBe(before)
   })
 
+  it('changes the path when a manual target rotates its OpenSSH certificate', () => {
+    const before = getControlSocketPath(createTarget({ certificateFile: '/certs/first.pub' }))
+    const after = getControlSocketPath(createTarget({ certificateFile: '/certs/second.pub' }))
+
+    expect(after).not.toBe(before)
+  })
+
   it('uses XDG_RUNTIME_DIR before tmp when it is absolute and private', () => {
     vi.stubEnv('XDG_RUNTIME_DIR', '/run/user/501')
 

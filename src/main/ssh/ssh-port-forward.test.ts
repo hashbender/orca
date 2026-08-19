@@ -3,8 +3,13 @@ import { createServer } from 'node:net'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { SshPortForwardManager } from './ssh-port-forward'
 
-const { startSystemSshPortForwardProcessMock } = vi.hoisted(() => ({
+const { ensureFreshSshCertificateMock, startSystemSshPortForwardProcessMock } = vi.hoisted(() => ({
+  ensureFreshSshCertificateMock: vi.fn(),
   startSystemSshPortForwardProcessMock: vi.fn()
+}))
+
+vi.mock('./ssh-certificate-refresh', () => ({
+  ensureFreshSshCertificate: ensureFreshSshCertificateMock
 }))
 
 vi.mock('./system-ssh-forward-process', async (importOriginal) => {
@@ -116,6 +121,7 @@ describe('SshPortForwardManager', () => {
 
   beforeEach(() => {
     manager = new SshPortForwardManager()
+    ensureFreshSshCertificateMock.mockReset().mockResolvedValue(undefined)
     startSystemSshPortForwardProcessMock.mockReset()
   })
 
@@ -155,6 +161,10 @@ describe('SshPortForwardManager', () => {
       '127.0.0.1',
       8080
     )
+    expect(ensureFreshSshCertificateMock).toHaveBeenCalledWith(conn.getTarget())
+    expect(ensureFreshSshCertificateMock.mock.invocationCallOrder[0]).toBeLessThan(
+      startSystemSshPortForwardProcessMock.mock.invocationCallOrder[0]!
+    )
     expect(forward.waitForStartup).toHaveBeenCalled()
     expect(entry).toMatchObject({
       connectionId: 'conn-1',
@@ -163,6 +173,28 @@ describe('SshPortForwardManager', () => {
       remotePort: 8080
     })
     expect(manager.listForwards('conn-1')).toHaveLength(1)
+  })
+
+  it('refreshes certificates again when restoring a failed forward update', async () => {
+    const initial = createFakeSystemSshForward()
+    const rejected = createFakeSystemSshForward()
+    rejected.waitForStartup.mockRejectedValue(new Error('new forward failed'))
+    const restored = createFakeSystemSshForward()
+    startSystemSshPortForwardProcessMock
+      .mockReturnValueOnce(initial)
+      .mockReturnValueOnce(rejected)
+      .mockReturnValueOnce(restored)
+    const conn = createSystemSshConn()
+    const entry = await manager.addForward('conn-1', conn as never, 3000, '127.0.0.1', 8080)
+
+    await expect(
+      manager.updateForward(entry.id, conn as never, 3001, '127.0.0.1', 8081)
+    ).rejects.toThrow('new forward failed')
+
+    expect(ensureFreshSshCertificateMock).toHaveBeenCalledTimes(3)
+    expect(manager.listForwards('conn-1')).toEqual([
+      expect.objectContaining({ id: entry.id, localPort: 3000, remotePort: 8080 })
+    ])
   })
 
   it('passes resolved OpenSSH config to system SSH port forwards', async () => {

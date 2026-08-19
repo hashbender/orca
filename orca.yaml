@@ -2,3 +2,14 @@ scripts:
   setup: |
     node config/scripts/run-internal-dev-setup.mjs
     pnpm install
+
+environmentRecipes:
+  - id: tenki-sandbox
+    name: Tenki Sandbox
+    description: Create a disposable Tenki sandbox with a pinned Git checkout.
+    checkoutMode: provisioned-root
+    create: node ./config/scripts/tenki-sandbox-recipe.mjs create
+    adopt: node ./config/scripts/tenki-sandbox-recipe.mjs adopt
+    suspend: node ./config/scripts/tenki-sandbox-recipe.mjs suspend
+    resume: node ./config/scripts/tenki-sandbox-recipe.mjs resume
+    destroy: node ./config/scripts/tenki-sandbox-recipe.mjs destroy

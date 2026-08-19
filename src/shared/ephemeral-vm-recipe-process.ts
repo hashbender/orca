@@ -1,8 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { EphemeralVmRecipeLifecycleMode } from './ephemeral-vm-recipe-lifecycle-payload'
 import type { EphemeralVmRecipeContext } from './ephemeral-vm-recipe-runner'
 
 const DEFAULT_MAX_CAPTURE_BYTES = 1024 * 1024
 const CANCEL_FORCE_KILL_DELAY_MS = 5_000
+
+export type EphemeralVmRecipeMode = 'create' | EphemeralVmRecipeLifecycleMode
 
 export type ProcessRunResult = {
   stdout: string
@@ -26,7 +29,7 @@ export async function runRecipeCommand(args: {
   command: string
   repoPath: string
   context: EphemeralVmRecipeContext
-  mode: 'create' | 'suspend' | 'resume' | 'destroy'
+  mode: EphemeralVmRecipeMode
   resultSchemaVersion: 1 | 2
   stdin?: string
   env?: NodeJS.ProcessEnv
@@ -163,7 +166,7 @@ function killRecipeProcess(child: ChildProcessWithoutNullStreams, force = false)
 
 function buildRecipeEnv(
   env: NodeJS.ProcessEnv | undefined,
-  mode: 'create' | 'suspend' | 'resume' | 'destroy',
+  mode: EphemeralVmRecipeMode,
   context: EphemeralVmRecipeContext,
   resultSchemaVersion: 1 | 2
 ): NodeJS.ProcessEnv {
@@ -171,6 +174,7 @@ function buildRecipeEnv(
     ...process.env,
     ...env,
     ORCA_VM_MODE: mode,
+    ORCA_VM_PARENT_PID: String(process.pid),
     ORCA_VM_INSTANCE_ID: context.instanceId ?? '',
     ORCA_RECIPE_ID: context.recipeId,
     ORCA_PROJECT_ID: context.projectId ?? '',

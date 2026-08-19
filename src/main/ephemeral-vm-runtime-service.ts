@@ -1,6 +1,7 @@
 import type { OrcaVmRecipe } from '../shared/orca-yaml-hook-types'
 import {
   listEphemeralVmRuntimes,
+  listPersistedRecipeUserData,
   updateEphemeralVmRuntimeStatus
 } from '../shared/ephemeral-vm-runtime-store'
 import type { EphemeralVmRuntimeRecord } from '../shared/ephemeral-vm-runtimes'
@@ -9,16 +10,15 @@ import {
   runEphemeralVmRecipeResume,
   runEphemeralVmRecipeSuspend,
   runEphemeralVmRecipeStart,
-  type EphemeralVmRecipeContext,
   type EphemeralVmRecipeStartFailure,
   type EphemeralVmRecipeStartSuccess
 } from './ephemeral-vm-recipe-runner'
 import { cleanupFailedEphemeralVmStart } from './ephemeral-vm-failed-start-cleanup'
-import {
-  persistProvisionedEphemeralVmRuntime,
-  prepareEphemeralVmCompatibilityPersistence
-} from './ephemeral-vm-runtime-provisioning-persistence'
+import { prepareEphemeralVmCompatibilityPersistence } from './ephemeral-vm-runtime-provisioning-persistence'
+import { persistAdoptedEphemeralVmRuntime } from './ephemeral-vm-runtime-adoption'
 import { getProvisionedRootResumeIntegrityError } from './ephemeral-vm-resume-integrity'
+import { compensateFailedEphemeralVmResume } from './ephemeral-vm-resume-compensation'
+import { contextFromRuntime } from './ephemeral-vm-runtime-recipe-context'
 import { runControlledEphemeralVmRuntimeCleanup } from './ephemeral-vm-runtime-cleanup-control'
 
 export { stopEphemeralVmRuntimeCleanup } from './ephemeral-vm-runtime-cleanup-control'
@@ -120,7 +120,8 @@ export async function provisionEphemeralVmRuntime(
     },
     signal: args.signal,
     onStdout: args.onStdout,
-    onStderr: args.onStderr
+    onStderr: args.onStderr,
+    persistedRecipeUserData: listPersistedRecipeUserData(args.userDataPath, args.recipe.id)
   })
   if (!start.ok) {
     if (start.recipeResult) {
@@ -132,7 +133,7 @@ export async function provisionEphemeralVmRuntime(
     return { ok: false, start }
   }
 
-  const runtime = await persistProvisionedEphemeralVmRuntime(args, start, compatibility)
+  const runtime = await persistAdoptedEphemeralVmRuntime(args, start, compatibility)
 
   return { ok: true, start, runtime }
 }
@@ -256,22 +257,14 @@ export async function resumeEphemeralVmRuntime(
   })
 
   if (!resume.ok) {
-    const failed = updateEphemeralVmRuntimeStatus(args.userDataPath, existing.id, {
-      status: 'resume_failed',
-      updatedAt: Date.now()
-    })
-    return { ok: false, runtime: failed, error: resume.error }
+    return compensateFailedEphemeralVmResume(args, existing, resume.error)
   }
 
   const resumeIntegrityError = resume.skipped
     ? null
     : getProvisionedRootResumeIntegrityError(existing.recipeResult, resume.result)
   if (resumeIntegrityError) {
-    const failed = updateEphemeralVmRuntimeStatus(args.userDataPath, existing.id, {
-      status: 'resume_failed',
-      updatedAt: Date.now()
-    })
-    return { ok: false, runtime: failed, error: resumeIntegrityError }
+    return compensateFailedEphemeralVmResume(args, existing, resumeIntegrityError)
   }
 
   const runtime = updateEphemeralVmRuntimeStatus(args.userDataPath, existing.id, {
@@ -280,18 +273,4 @@ export async function resumeEphemeralVmRuntime(
     updatedAt: Date.now()
   })
   return { ok: true, runtime, skipped: resume.skipped }
-}
-
-function contextFromRuntime(
-  repoPath: string,
-  runtime: EphemeralVmRuntimeRecord
-): EphemeralVmRecipeContext {
-  return {
-    instanceId: runtime.id,
-    recipeId: runtime.recipeId,
-    projectId: runtime.projectId,
-    workspaceId: runtime.workspaceId,
-    workspaceName: runtime.workspaceName,
-    repoPath
-  }
 }

@@ -45,6 +45,7 @@ vi.mock('child_process', async () => {
 
 import { main } from './index'
 import { encodePairingOffer, PAIRING_OFFER_VERSION } from '../shared/pairing'
+import { upsertEphemeralVmRuntime } from '../shared/ephemeral-vm-runtime-store'
 import { useWorktreeAwarenessEnvironment } from './index-test-harness'
 
 describe('orca cli worktree awareness', () => {
@@ -143,6 +144,7 @@ describe('orca cli worktree awareness', () => {
 
   it('runs vm recipe doctor provision mode and invokes cleanup', async () => {
     const repoPath = mkdtempSync(path.join(tmpdir(), 'orca-vm-doctor-provision-'))
+    const userDataPath = mkdtempSync(path.join(tmpdir(), 'orca-vm-doctor-user-data-'))
     const pairingCode = encodePairingOffer({
       v: PAIRING_OFFER_VERSION,
       endpoint: 'ws://sandbox.example.com:6767',
@@ -150,6 +152,21 @@ describe('orca cli worktree awareness', () => {
       publicKeyB64: 'public-key'
     })
     try {
+      getDefaultUserDataPathMock.mockReturnValue(userDataPath)
+      upsertEphemeralVmRuntime(userDataPath, {
+        id: 'existing-runtime',
+        recipeId: 'cloud-sandbox',
+        status: 'running',
+        cleanupStatus: 'not_started',
+        createdAt: 1,
+        updatedAt: 1,
+        recipeResult: {
+          schemaVersion: 1,
+          pairingCode,
+          projectRoot: '/workspace/existing',
+          userData: { provider: 'tenki', sessionId: 'existing-session' }
+        }
+      })
       mkdirSync(path.join(repoPath, 'scripts', 'orca-vm'), { recursive: true })
       writeFileSync(
         path.join(repoPath, 'scripts', 'orca-vm', 'start.js'),
@@ -252,6 +269,9 @@ describe('orca cli worktree awareness', () => {
       // The transcript carries both stages so the agent can self-diagnose.
       expect(output.provisionTranscript?.provision.exitCode).toBe(0)
       expect(output.provisionTranscript?.destroy?.exitCode).toBe(0)
+      expect(
+        JSON.parse(String(spawnMock.mock.calls[0]?.[1]?.env?.ORCA_VM_PERSISTED_RECIPE_USER_DATA))
+      ).toEqual([{ provider: 'tenki', sessionId: 'existing-session' }])
       const cleanupPayload = JSON.parse(
         String(vi.mocked(cleanupChild.stdin.end).mock.calls[0]?.[0])
       ) as { recipeId: string; recipeResult: { projectRoot: string } }
@@ -261,11 +281,18 @@ describe('orca cli worktree awareness', () => {
       })
     } finally {
       rmSync(repoPath, { recursive: true, force: true })
+      rmSync(userDataPath, { recursive: true, force: true })
     }
   })
 
-  it('returns the full create transcript when provision fails so the agent can self-diagnose', async () => {
+  it('destroys a valid recipe result when create exits nonzero', async () => {
     const repoPath = mkdtempSync(path.join(tmpdir(), 'orca-vm-doctor-provision-fail-'))
+    const pairingCode = encodePairingOffer({
+      v: PAIRING_OFFER_VERSION,
+      endpoint: 'wss://sandbox.example.com',
+      deviceToken: 'token',
+      publicKeyB64: 'public-key'
+    })
     try {
       mkdirSync(path.join(repoPath, 'scripts', 'orca-vm'), { recursive: true })
       writeFileSync(path.join(repoPath, 'scripts', 'orca-vm', 'start.js'), 'process.exit(0)')
@@ -276,7 +303,7 @@ describe('orca cli worktree awareness', () => {
           '  - id: cloud-sandbox',
           '    name: Cloud Sandbox',
           `    create: ${JSON.stringify(`${process.execPath} ./scripts/orca-vm/start.js`)}`,
-          '    destroy: none'
+          `    destroy: ${JSON.stringify(`${process.execPath} ./scripts/orca-vm/cleanup.js`)}`
         ].join('\n')
       )
       const { EventEmitter } = await import('node:events')
@@ -286,16 +313,37 @@ describe('orca cli worktree awareness', () => {
         stdin: { write: vi.fn(), end: vi.fn() },
         kill: vi.fn()
       })
-      // create emits a non-JSON line to stdout + a real diagnostic to stderr, then exits 0
-      spawnMock.mockImplementationOnce(() => {
-        process.nextTick(() => {
-          startChild.stdout.emit('data', 'Provisioning sandbox...\n')
-          startChild.stderr.emit('data', 'vercel: error: missing scope\n')
-          startChild.emit('exit', 0, null)
-          startChild.emit('close', 0, null)
-        })
-        return startChild
+      const cleanupChild = Object.assign(new EventEmitter(), {
+        stdout: Object.assign(new EventEmitter(), { setEncoding: vi.fn() }),
+        stderr: Object.assign(new EventEmitter(), { setEncoding: vi.fn() }),
+        stdin: { write: vi.fn(), end: vi.fn() },
+        kill: vi.fn()
       })
+      spawnMock
+        .mockImplementationOnce(() => {
+          process.nextTick(() => {
+            startChild.stdout.emit(
+              'data',
+              JSON.stringify({
+                schemaVersion: 1,
+                pairingCode,
+                projectRoot: '/workspace/repo',
+                userData: { providerResourceId: 'sandbox-123' }
+              })
+            )
+            startChild.stderr.emit('data', 'provider response failed\n')
+            startChild.emit('exit', 12, null)
+            startChild.emit('close', 12, null)
+          })
+          return startChild
+        })
+        .mockImplementationOnce(() => {
+          process.nextTick(() => {
+            cleanupChild.emit('exit', 0, null)
+            cleanupChild.emit('close', 0, null)
+          })
+          return cleanupChild
+        })
       const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
       const priorExitCode = process.exitCode
 
@@ -320,18 +368,20 @@ describe('orca cli worktree awareness', () => {
             stderr: string
             parseError?: string
           }
+          destroy?: { exitCode: number | null }
         }
       }
       expect(output.ok).toBe(false)
       expect(output.checks).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ id: 'recipe.provision', status: 'fail' })
+          expect.objectContaining({ id: 'recipe.provision', status: 'fail' }),
+          expect.objectContaining({ id: 'recipe.destroy.run', status: 'pass' })
         ])
       )
-      // The agent gets the full create output, not a 500-char tail.
-      expect(output.provisionTranscript?.provision.stdout).toContain('Provisioning sandbox...')
-      expect(output.provisionTranscript?.provision.stderr).toContain('missing scope')
-      expect(output.provisionTranscript?.provision.parseError).toBeTruthy()
+      expect(output.provisionTranscript?.provision.exitCode).toBe(12)
+      expect(output.provisionTranscript?.provision.stderr).toContain('provider response failed')
+      expect(output.provisionTranscript?.destroy?.exitCode).toBe(0)
+      expect(String(vi.mocked(cleanupChild.stdin.end).mock.calls[0]?.[0])).toContain('sandbox-123')
       process.exitCode = priorExitCode
     } finally {
       rmSync(repoPath, { recursive: true, force: true })

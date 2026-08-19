@@ -82,6 +82,7 @@ export function shouldUseSystemSshTransport(
   }
   return (
     process.env.ORCA_SSH_FORCE_SYSTEM_TRANSPORT === '1' ||
+    target.certificateFile != null ||
     target.proxyCommand != null ||
     target.jumpHost != null ||
     resolved?.proxyUseFdpass === true ||

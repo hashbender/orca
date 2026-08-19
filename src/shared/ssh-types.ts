@@ -20,6 +20,10 @@ export type SshTarget = {
   username: string
   /** Path to private key file, if using key-based auth. */
   identityFile?: string
+  /** OpenSSH certificate paired with identityFile. */
+  certificateFile?: string
+  /** Local command that renews certificateFile before OpenSSH authentication. */
+  certificateRefreshCommand?: string
   /** SSH agent socket path from IdentityAgent, if configured. */
   identityAgent?: string
   /** Whether OpenSSH IdentitiesOnly should limit public-key auth attempts. */

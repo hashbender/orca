@@ -1,18 +1,25 @@
 import type { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { statSync } from 'node:fs'
 import type { OrcaVmRecipe } from './orca-yaml-hook-types'
-import { parseEphemeralVmRecipeResult, type EphemeralVmRecipeResult } from './ephemeral-vm-recipes'
+import {
+  parseEphemeralVmRecipeResult,
+  type EphemeralVmRecipeResult,
+  type JsonValue
+} from './ephemeral-vm-recipes'
 import {
   getEphemeralVmRecipeCheckoutModeError,
   getEphemeralVmRecipeResultSchemaVersion
 } from './ephemeral-vm-recipe-checkout-mode'
 import { runRecipeCommand } from './ephemeral-vm-recipe-process'
+import { getEphemeralVmRecipeStartProcessFailure } from './ephemeral-vm-recipe-start-process-failure'
 import { getEphemeralVmRecipeDestroyFailure } from './ephemeral-vm-recipe-destroy-result'
 import {
-  buildEphemeralVmRecipeCleanupPayload,
-  buildEphemeralVmRecipeLifecyclePayload
-} from './ephemeral-vm-recipe-lifecycle-payload'
+  assertRecipeRepoPath,
+  runEphemeralVmRecipeLifecycleCommand,
+  runEphemeralVmRecipeLifecycleProcess
+} from './ephemeral-vm-recipe-lifecycle-command'
+
+const MAX_PERSISTED_RECIPE_USER_DATA_BYTES = 8 * 1024
 
 export {
   buildEphemeralVmRecipeCleanupCommand,
@@ -39,6 +46,7 @@ export type EphemeralVmRecipeStartArgs = {
   repoPath: string
   context?: Partial<Omit<EphemeralVmRecipeContext, 'recipeId' | 'repoPath'>>
   env?: NodeJS.ProcessEnv
+  persistedRecipeUserData?: JsonValue[]
   maxCaptureBytes?: number
   signal?: AbortSignal
   onStdout?: (chunk: string) => void
@@ -108,7 +116,7 @@ export type EphemeralVmRecipeResumeResult =
 export async function runEphemeralVmRecipeStart(
   args: EphemeralVmRecipeStartArgs
 ): Promise<EphemeralVmRecipeStartResult> {
-  validateRepoPath(args.repoPath)
+  assertRecipeRepoPath(args.repoPath)
   const context = buildRecipeContext(args.recipe, args.repoPath, args.context)
   const processResult = await runRecipeCommand({
     command: args.recipe.create,
@@ -116,7 +124,7 @@ export async function runEphemeralVmRecipeStart(
     context,
     mode: 'create',
     resultSchemaVersion: getEphemeralVmRecipeResultSchemaVersion(args.recipe),
-    env: args.env,
+    env: withPersistedRecipeUserData(args.env, args.persistedRecipeUserData),
     maxCaptureBytes: args.maxCaptureBytes,
     signal: args.signal,
     onStdout: args.onStdout,
@@ -124,13 +132,9 @@ export async function runEphemeralVmRecipeStart(
     spawnCommand: args.spawnCommand
   })
 
-  if (processResult.exitCode !== 0) {
-    return {
-      ok: false,
-      context,
-      error: `Recipe exited with code ${processResult.exitCode ?? 'unknown'}.`,
-      ...processResult
-    }
+  const processFailure = getEphemeralVmRecipeStartProcessFailure(context, processResult)
+  if (processFailure) {
+    return processFailure
   }
 
   const parsed = parseEphemeralVmRecipeResult(processResult.stdout)
@@ -165,27 +169,16 @@ export async function runEphemeralVmRecipeStart(
 export async function runEphemeralVmRecipeCleanup(
   args: EphemeralVmRecipeCleanupArgs
 ): Promise<EphemeralVmRecipeCleanupResult> {
-  validateRepoPath(args.repoPath)
+  assertRecipeRepoPath(args.repoPath)
   if (args.recipe.destroyDisabled || !args.recipe.destroy) {
     return { ok: true, skipped: true, stdout: '', stderr: '', exitCode: null, signal: null }
   }
 
-  const payload = buildEphemeralVmRecipeCleanupPayload(args)
-  const processResult = await runRecipeCommand({
-    command: args.recipe.destroy,
-    repoPath: args.repoPath,
-    context: args.context,
-    mode: 'destroy',
-    resultSchemaVersion: getEphemeralVmRecipeResultSchemaVersion(args.recipe),
-    stdin: `${JSON.stringify(payload)}\n`,
-    env: args.env,
-    maxCaptureBytes: args.maxCaptureBytes,
-    signal: args.signal,
-    onStdout: args.onStdout,
-    onStderr: args.onStderr,
-    spawnCommand: args.spawnCommand
-  })
-
+  const processResult = await runEphemeralVmRecipeLifecycleProcess(
+    args,
+    'destroy',
+    args.recipe.destroy
+  )
   const failure = getEphemeralVmRecipeDestroyFailure(processResult)
   if (failure) {
     return failure
@@ -194,46 +187,22 @@ export async function runEphemeralVmRecipeCleanup(
   return { ok: true, skipped: false, ...processResult }
 }
 
-export async function runEphemeralVmRecipeSuspend(
+export function runEphemeralVmRecipeAdopt(
   args: EphemeralVmRecipeLifecycleArgs
 ): Promise<EphemeralVmRecipeCleanupResult> {
-  validateRepoPath(args.repoPath)
-  if (!args.recipe.suspend) {
-    return { ok: true, skipped: true, stdout: '', stderr: '', exitCode: null, signal: null }
-  }
+  return runEphemeralVmRecipeLifecycleCommand(args, 'adopt')
+}
 
-  const payload = buildEphemeralVmRecipeLifecyclePayload({ ...args, mode: 'suspend' })
-  const processResult = await runRecipeCommand({
-    command: args.recipe.suspend,
-    repoPath: args.repoPath,
-    context: args.context,
-    mode: 'suspend',
-    resultSchemaVersion: getEphemeralVmRecipeResultSchemaVersion(args.recipe),
-    stdin: `${JSON.stringify(payload)}\n`,
-    env: args.env,
-    maxCaptureBytes: args.maxCaptureBytes,
-    signal: args.signal,
-    onStdout: args.onStdout,
-    onStderr: args.onStderr,
-    spawnCommand: args.spawnCommand
-  })
-
-  if (processResult.exitCode !== 0) {
-    return {
-      ok: false,
-      skipped: false,
-      error: `Suspend exited with code ${processResult.exitCode ?? 'unknown'}.`,
-      ...processResult
-    }
-  }
-
-  return { ok: true, skipped: false, ...processResult }
+export function runEphemeralVmRecipeSuspend(
+  args: EphemeralVmRecipeLifecycleArgs
+): Promise<EphemeralVmRecipeCleanupResult> {
+  return runEphemeralVmRecipeLifecycleCommand(args, 'suspend')
 }
 
 export async function runEphemeralVmRecipeResume(
   args: EphemeralVmRecipeLifecycleArgs
 ): Promise<EphemeralVmRecipeResumeResult> {
-  validateRepoPath(args.repoPath)
+  assertRecipeRepoPath(args.repoPath)
   if (!args.recipe.resume) {
     return {
       ok: true,
@@ -244,22 +213,11 @@ export async function runEphemeralVmRecipeResume(
     }
   }
 
-  const payload = buildEphemeralVmRecipeLifecyclePayload({ ...args, mode: 'resume' })
-  const processResult = await runRecipeCommand({
-    command: args.recipe.resume,
-    repoPath: args.repoPath,
-    context: args.context,
-    mode: 'resume',
-    resultSchemaVersion: getEphemeralVmRecipeResultSchemaVersion(args.recipe),
-    stdin: `${JSON.stringify(payload)}\n`,
-    env: args.env,
-    maxCaptureBytes: args.maxCaptureBytes,
-    signal: args.signal,
-    onStdout: args.onStdout,
-    onStderr: args.onStderr,
-    spawnCommand: args.spawnCommand
-  })
-
+  const processResult = await runEphemeralVmRecipeLifecycleProcess(
+    args,
+    'resume',
+    args.recipe.resume
+  )
   if (processResult.exitCode !== 0) {
     return {
       ok: false,
@@ -315,9 +273,16 @@ function buildRecipeContext(
   }
 }
 
-function validateRepoPath(repoPath: string): void {
-  const stat = statSync(repoPath)
-  if (!stat.isDirectory()) {
-    throw new Error(`Recipe repo path is not a directory: ${repoPath}`)
+function withPersistedRecipeUserData(
+  env: NodeJS.ProcessEnv | undefined,
+  values: JsonValue[] | undefined
+): NodeJS.ProcessEnv | undefined {
+  if (!values) {
+    return env
   }
+  const serialized = JSON.stringify(values)
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_PERSISTED_RECIPE_USER_DATA_BYTES) {
+    throw new Error('Persisted recipe user data exceeds the 8 KiB process environment limit.')
+  }
+  return { ...env, ORCA_VM_PERSISTED_RECIPE_USER_DATA: serialized }
 }

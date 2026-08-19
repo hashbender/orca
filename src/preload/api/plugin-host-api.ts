@@ -7,6 +7,7 @@ import type { PluginLanguagePackRegistration } from '../../shared/plugins/plugin
 import type { PluginChangeEvent } from '../../shared/plugins/plugin-change-event'
 import type { PluginManifest } from '../../shared/plugins/plugin-manifest'
 import type { PluginMarketplaceGitSource } from '../../shared/plugins/plugin-marketplace'
+import type { PluginVmRecipeCommand } from '../../shared/plugins/plugin-vm-recipe-artifact'
 
 /** Panel contribution as surfaced by the main-process plugin service. */
 export type PluginHostPanel = {
@@ -58,10 +59,7 @@ export type PluginHostListEntry = {
     id: string
     name: string
     description?: string
-    commands: {
-      phase: 'create' | 'suspend' | 'resume' | 'destroy'
-      command: string
-    }[]
+    commands: PluginVmRecipeCommand[]
   }[]
   restarts: number
   blockedByKillList?: { reason: string; advisoryUrl?: string }

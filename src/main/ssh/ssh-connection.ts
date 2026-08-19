@@ -78,6 +78,7 @@ import {
 } from './sftp-namespace-resolution'
 import type { FileUploadSession } from '../providers/types'
 import { isSshSessionLimitError } from './ssh-session-limit-error'
+import { ensureFreshSshCertificate } from './ssh-certificate-refresh'
 import { withTimeout } from '../../shared/promise-timeout-fallback'
 import {
   createLinkedSshFileTransferSignal,
@@ -252,6 +253,7 @@ export class SshConnection {
       if (this.disposed || this.state.status !== 'connected') {
         throw new Error('Not connected')
       }
+      await ensureFreshSshCertificate(this.target, { signal: options?.signal })
       return this.spawnTrackedSystemSshCommand(cmd, options)
     }
     if (!this.client) {
@@ -518,6 +520,7 @@ export class SshConnection {
         }
         return
       }
+      await ensureFreshSshCertificate(this.target, { signal: linkedSignal.signal })
       await uploadDirectoryViaSystemSsh(this.target, localDir, remoteDir, {
         signal: linkedSignal.signal,
         hostPlatform: options?.hostPlatform,
@@ -543,6 +546,9 @@ export class SshConnection {
       }
       return
     }
+    await ensureFreshSshCertificate(this.target, {
+      signal: this.systemOperationAbortController.signal
+    })
     await downloadFileViaSystemSsh(this.target, remotePath, localPath, {
       signal: this.systemOperationAbortController.signal,
       hostPlatform: options?.hostPlatform,
@@ -564,13 +570,15 @@ export class SshConnection {
     const signal = this.systemOperationAbortController.signal
     const buildArgsOptions = this.getSystemSshBuildArgsOptions()
     return {
-      uploadFile: (localPath, remotePath, uploadOptions) =>
-        uploadFileViaSystemSsh(this.target, localPath, remotePath, {
+      uploadFile: async (localPath, remotePath, uploadOptions) => {
+        await ensureFreshSshCertificate(this.target, { signal })
+        return uploadFileViaSystemSsh(this.target, localPath, remotePath, {
           signal,
           hostPlatform: options?.hostPlatform,
           exclusive: uploadOptions?.exclusive,
           ...buildArgsOptions
-        }),
+        })
+      },
       close: () => {}
     }
   }
@@ -617,6 +625,7 @@ export class SshConnection {
         }
         return
       }
+      await ensureFreshSshCertificate(this.target, { signal: linkedSignal.signal })
       await writeFileViaSystemSsh(this.target, remotePath, contents, {
         signal: linkedSignal.signal,
         hostPlatform: options?.hostPlatform,
@@ -642,6 +651,9 @@ export class SshConnection {
       }
       return
     }
+    await ensureFreshSshCertificate(this.target, {
+      signal: this.systemOperationAbortController.signal
+    })
     await writeBufferViaSystemSsh(this.target, remotePath, contents, {
       signal: this.systemOperationAbortController.signal,
       hostPlatform: options?.hostPlatform,
@@ -728,6 +740,8 @@ export class SshConnection {
     this.setState('connecting')
     this.proxyProcess?.kill()
     this.proxyProcess = null
+
+    await ensureFreshSshCertificate(this.target)
 
     const resolved = await resolveWithSshG(this.target.configHost || this.target.label).catch(
       () => null
@@ -1614,6 +1628,7 @@ export class SshConnection {
     this.useSystemSshTransport = false
     this.setState('connecting')
     try {
+      await ensureFreshSshCertificate(this.target)
       const resolved = await resolveWithSshG(this.target.configHost || this.target.label).catch(
         () => null
       )

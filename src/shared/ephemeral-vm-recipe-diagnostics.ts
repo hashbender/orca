@@ -35,16 +35,45 @@ export function getEphemeralVmRecipeResultWarnings(
   return warnings
 }
 
+// `"key" : "value"` pairs inside diagnostic text; group 1 is everything up to the value.
+const JSON_STRING_PAIR_PATTERN = /("((?:\\[\s\S]|[^"\\])*)"\s*:\s*)"(?:\\[\s\S]|[^"\\])*"/g
+const DIAGNOSTIC_SECRET_KEY_PATTERN =
+  /^(?:pairingCode|deviceToken|publicKeyB64|identityFile|certificateFile|certificateRefreshCommand|identityAgent|proxyCommand)$/i
+
 export function redactEphemeralVmRecipeDiagnosticText(text: string): string {
   if (!text) {
     return text
   }
-  return stripCredentialsFromMessage(text)
+  return stripCredentialsFromMessage(redactDiagnosticJson(text) ?? text)
     .replace(/orca:\/\/pair\?code=[A-Za-z0-9_-]+/g, 'orca://pair?code=[redacted]')
-    .replace(
-      /("(?:pairingCode|deviceToken|publicKeyB64|token|secret|password|apiKey|accessToken|identityFile|identityAgent|proxyCommand)"\s*:\s*)"[^"]*"/gi,
-      '$1"[redacted]"'
+    .replace(JSON_STRING_PAIR_PATTERN, (match, prefix: string, key: string) =>
+      isDiagnosticSecretKey(decodeJsonString(key)) ? `${prefix}"[redacted]"` : match
     )
+}
+
+// Whole-document JSON catches escaped values that the fallback text pass cannot safely parse.
+function redactDiagnosticJson(text: string): string | null {
+  const first = text.trimStart()[0]
+  if (first !== '{' && first !== '[') {
+    return null
+  }
+  try {
+    return JSON.stringify(redactJsonValue(JSON.parse(text) as JsonValue, isDiagnosticSecretKey))
+  } catch {
+    return null
+  }
+}
+
+function decodeJsonString(value: string): string {
+  try {
+    return JSON.parse(`"${value}"`) as string
+  } catch {
+    return value
+  }
+}
+
+function isDiagnosticSecretKey(key: string): boolean {
+  return isSecretKey(key) || DIAGNOSTIC_SECRET_KEY_PATTERN.test(key)
 }
 
 export function redactEphemeralVmRecipeResultForDiagnostics(
@@ -74,6 +103,10 @@ function redactConnection(connection: EphemeralVmRecipeConnection): EphemeralVmR
     target: {
       ...connection.target,
       ...(connection.target.identityFile ? { identityFile: '[redacted-path]' } : {}),
+      ...(connection.target.certificateFile ? { certificateFile: '[redacted-path]' } : {}),
+      ...(connection.target.certificateRefreshCommand
+        ? { certificateRefreshCommand: '[redacted]' }
+        : {}),
       ...(connection.target.identityAgent ? { identityAgent: '[redacted-path]' } : {}),
       ...(connection.target.proxyCommand ? { proxyCommand: '[redacted]' } : {})
     }
@@ -123,21 +156,27 @@ function isLocalOrPrivateHostname(hostname: string): boolean {
   )
 }
 
-function redactJsonObject(value: Record<string, JsonValue>): Record<string, JsonValue> {
+function redactJsonObject(
+  value: Record<string, JsonValue>,
+  isSecret: (key: string) => boolean = isSecretKey
+): Record<string, JsonValue> {
   return Object.fromEntries(
     Object.entries(value).map(([key, entry]) => [
       key,
-      isSecretKey(key) ? '[redacted]' : redactJsonValue(entry)
+      isSecret(key) ? '[redacted]' : redactJsonValue(entry, isSecret)
     ])
   )
 }
 
-function redactJsonValue(value: JsonValue): JsonValue {
+function redactJsonValue(
+  value: JsonValue,
+  isSecret: (key: string) => boolean = isSecretKey
+): JsonValue {
   if (Array.isArray(value)) {
-    return value.map(redactJsonValue)
+    return value.map((entry) => redactJsonValue(entry, isSecret))
   }
   if (value && typeof value === 'object') {
-    return redactJsonObject(value)
+    return redactJsonObject(value, isSecret)
   }
   return value
 }

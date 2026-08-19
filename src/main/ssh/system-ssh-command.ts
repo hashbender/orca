@@ -36,7 +36,7 @@ export function spawnSystemSsh(
   const sshPath = findSystemSsh()
   if (!sshPath) {
     throw new Error(
-      'No system ssh binary found. Install OpenSSH to use FIDO2 keys or ControlMaster.'
+      'No system ssh binary found. Install OpenSSH to use certificates, FIDO2 keys, or ControlMaster.'
     )
   }
 
@@ -57,7 +57,7 @@ export function spawnSystemSshCommand(
   const sshPath = findSystemSsh()
   if (!sshPath) {
     throw new Error(
-      'No system ssh binary found. Install OpenSSH to use ProxyUseFdpass, FIDO2 keys, or ControlMaster.'
+      'No system ssh binary found. Install OpenSSH to use certificates, ProxyUseFdpass, FIDO2 keys, or ControlMaster.'
     )
   }
 

@@ -154,6 +154,7 @@ describe('ensureHooksConfirmed', () => {
             name: 'Cloud Sandbox',
             description: 'Starts a per-workspace VM.',
             create: './scripts/start-vm.sh',
+            adopt: './scripts/adopt-vm.sh',
             suspend: './scripts/suspend-vm.sh',
             resume: './scripts/resume-vm.sh',
             destroy: './scripts/destroy-vm.sh'
@@ -169,6 +170,7 @@ describe('ensureHooksConfirmed', () => {
     expect(pending[0].data.scriptKind).toBe('vmRecipe')
     expect(pending[0].data.scriptContent).toContain('# environmentRecipes.cloud-sandbox')
     expect(pending[0].data.scriptContent).toContain('create: ./scripts/start-vm.sh')
+    expect(pending[0].data.scriptContent).toContain('adopt: ./scripts/adopt-vm.sh')
     expect(pending[0].data.scriptContent).toContain('suspend: ./scripts/suspend-vm.sh')
     expect(pending[0].data.scriptContent).toContain('resume: ./scripts/resume-vm.sh')
     expect(pending[0].data.scriptContent).toContain('destroy: ./scripts/destroy-vm.sh')

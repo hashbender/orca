@@ -134,13 +134,13 @@ export function registerEphemeralVmHandlers(store: Store, pluginService?: Plugin
       if (args.provisionId && controller) {
         activeProvisionControllers.set(args.provisionId, controller)
       }
-      const sendProvisionEvent = (stream: 'stdout' | 'stderr', chunk: string): void => {
-        if (!args.provisionId) {
+      const sendProvisionStderr = (chunk: string): void => {
+        if (!args.provisionId || !chunk) {
           return
         }
         _event.sender.send('ephemeralVm:provisionEvent', {
           provisionId: args.provisionId,
-          stream,
+          stream: 'stderr',
           chunk: redactEphemeralVmRecipeDiagnosticText(chunk)
         })
       }
@@ -189,10 +189,10 @@ export function registerEphemeralVmHandlers(store: Store, pluginService?: Plugin
           ...(args.branch ? { branch: args.branch } : {}),
           ...(sourceRef ? { ref: sourceRef } : {}),
           ...(expectedRefHead ? { expectedRefHead } : {}),
-          ...(controller ? { signal: controller.signal } : {}),
-          onStdout: (chunk) => sendProvisionEvent('stdout', chunk),
-          onStderr: (chunk) => sendProvisionEvent('stderr', chunk)
+          ...(controller ? { signal: controller.signal } : {})
         })
+        // Recipe output may split a secret across chunks, so publish only whole-output redaction.
+        sendProvisionStderr(result.start.stderr)
         if (!result.ok) {
           return {
             ok: false,

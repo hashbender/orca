@@ -22,7 +22,9 @@ const EphemeralVmRuntimeFeatureEntrySchema = z
     recipeId: z.string().min(1),
     createdAt: z.number().finite(),
     recipeCheckoutMode: z.enum(['orca-worktree', 'provisioned-root']).optional(),
-    resultCheckoutMode: z.literal('provisioned-root').optional()
+    resultCheckoutMode: z.literal('provisioned-root').optional(),
+    resultSshCertificateFile: z.string().min(1).optional(),
+    resultSshCertificateRefreshCommand: z.string().min(1).optional()
   })
   .strict()
 
@@ -152,7 +154,17 @@ export function featureEntryFromRuntime(
   const recipeCheckoutMode = runtime.recipe?.checkoutMode
   const resultCheckoutMode =
     runtime.recipeResult.schemaVersion === 2 ? runtime.recipeResult.checkoutMode : undefined
-  if (!recipeCheckoutMode && !resultCheckoutMode) {
+  const connection =
+    'connection' in runtime.recipeResult ? runtime.recipeResult.connection : undefined
+  const sshTarget = connection?.type === 'ssh' ? connection.target : undefined
+  const resultSshCertificateFile = sshTarget?.certificateFile
+  const resultSshCertificateRefreshCommand = sshTarget?.certificateRefreshCommand
+  if (
+    !recipeCheckoutMode &&
+    !resultCheckoutMode &&
+    !resultSshCertificateFile &&
+    !resultSshCertificateRefreshCommand
+  ) {
     return null
   }
   return {
@@ -160,7 +172,9 @@ export function featureEntryFromRuntime(
     recipeId: runtime.recipeId,
     createdAt: runtime.createdAt,
     ...(recipeCheckoutMode ? { recipeCheckoutMode } : {}),
-    ...(resultCheckoutMode ? { resultCheckoutMode } : {})
+    ...(resultCheckoutMode ? { resultCheckoutMode } : {}),
+    ...(resultSshCertificateFile ? { resultSshCertificateFile } : {}),
+    ...(resultSshCertificateRefreshCommand ? { resultSshCertificateRefreshCommand } : {})
   }
 }
 
@@ -172,21 +186,43 @@ export function restoreRuntimeFeatures(
   if (!feature) {
     return runtime
   }
+  const recipeResult = restoreRecipeResultFeatures(runtime.recipeResult, feature)
   return EphemeralVmRuntimeRecordSchema.parse({
     ...runtime,
     ...(runtime.recipe && feature.recipeCheckoutMode
       ? { recipe: { ...runtime.recipe, checkoutMode: feature.recipeCheckoutMode } }
       : {}),
-    ...(feature.resultCheckoutMode
-      ? {
-          recipeResult: {
-            ...runtime.recipeResult,
-            schemaVersion: 2,
-            checkoutMode: feature.resultCheckoutMode
-          }
-        }
-      : {})
+    recipeResult
   })
+}
+
+function restoreRecipeResultFeatures(
+  persisted: EphemeralVmRuntimeRecord['recipeResult'],
+  feature: EphemeralVmRuntimeFeatureEntry
+): EphemeralVmRuntimeRecord['recipeResult'] {
+  const result: EphemeralVmRuntimeRecord['recipeResult'] = feature.resultCheckoutMode
+    ? { ...persisted, schemaVersion: 2, checkoutMode: feature.resultCheckoutMode }
+    : persisted
+  const certificateFile = feature.resultSshCertificateFile
+  const certificateRefreshCommand = feature.resultSshCertificateRefreshCommand
+  if (
+    (!certificateFile && !certificateRefreshCommand) ||
+    !('connection' in result) ||
+    result.connection.type !== 'ssh'
+  ) {
+    return result
+  }
+  return {
+    ...result,
+    connection: {
+      ...result.connection,
+      target: {
+        ...result.connection.target,
+        ...(certificateFile ? { certificateFile } : {}),
+        ...(certificateRefreshCommand ? { certificateRefreshCommand } : {})
+      }
+    }
+  }
 }
 
 export function runtimeFeaturesEqual(

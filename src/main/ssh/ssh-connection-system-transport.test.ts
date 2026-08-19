@@ -32,6 +32,8 @@ import {
   createOpenSshPublicKeyFixture
 } from './ssh-security-key-identity.test-fixture'
 
+const ensureFreshSshCertificateMock = vi.hoisted(() => vi.fn(async () => undefined))
+
 vi.mock('ssh2', async () => (await import('./ssh-connection-test-harness')).createSsh2Module())
 vi.mock('./system-ssh-binary', async () =>
   (await import('./ssh-connection-test-harness')).createSystemSshBinaryModule()
@@ -45,10 +47,32 @@ vi.mock('./ssh-control-socket', async () =>
 vi.mock('./ssh-config-parser', async () =>
   (await import('./ssh-connection-test-harness')).createSshConfigParserModule()
 )
+vi.mock('./ssh-certificate-refresh', () => ({
+  ensureFreshSshCertificate: ensureFreshSshCertificateMock
+}))
 
 describe('SshConnection', () => {
   beforeEach(() => {
     resetSshConnectionMocks()
+    ensureFreshSshCertificateMock.mockClear()
+  })
+
+  it('refreshes expiring certificates before connect, exec, and reconnect', async () => {
+    const target = createTarget({
+      certificateFile: '/certs/tenki.pub',
+      certificateRefreshCommand: 'refresh tenki certificate',
+      proxyCommand: 'tenki proxy'
+    })
+    const conn = new SshConnection(target, createCallbacks())
+
+    await conn.connect()
+    await conn.exec('echo ready')
+    await conn.reconnect()
+
+    expect(ensureFreshSshCertificateMock).toHaveBeenCalledTimes(3)
+    expect(ensureFreshSshCertificateMock).toHaveBeenNthCalledWith(2, target, {
+      signal: undefined
+    })
   })
 
   it('uses system SSH transport when ProxyUseFdpass is resolved by OpenSSH', async () => {
@@ -354,6 +378,9 @@ describe('shouldUseSystemSshTransport', () => {
       shouldUseSystemSshTransport(createTarget({ proxyCommand: 'ssh -W %h:%p bastion' }), null)
     ).toBe(true)
     expect(shouldUseSystemSshTransport(createTarget({ jumpHost: 'bastion' }), null)).toBe(true)
+    expect(
+      shouldUseSystemSshTransport(createTarget({ certificateFile: '/certs/host-cert.pub' }), null)
+    ).toBe(true)
     expect(
       shouldUseSystemSshTransport(createTarget(), {
         proxyUseFdpass: false,

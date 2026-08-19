@@ -28,6 +28,7 @@ export function buildSshArgs(target: SshTarget, options?: SystemSshBuildArgsOpti
   const forceDisableControlMaster =
     options?.disableControlMaster === true ||
     target.systemSshConnectionReuse === false ||
+    target.certificateFile != null ||
     (options?.gssapiOnly === true && controlPath === null)
   if (forceDisableControlMaster) {
     // Why: muxed OpenSSH forwards remain registered on the master after the
@@ -52,6 +53,10 @@ export function buildSshArgs(target: SshTarget, options?: SystemSshBuildArgsOpti
 
   if (!useConfigHost && target.identityFile) {
     args.push('-i', target.identityFile)
+  }
+
+  if (!useConfigHost && target.certificateFile) {
+    args.push('-o', `CertificateFile=${target.certificateFile}`)
   }
 
   if (!useConfigHost && target.identityAgent) {
@@ -126,6 +131,7 @@ function shouldDisableOrcaControlMaster(
     options?.disableControlMaster === true ||
     options?.suppressOrcaControlMaster === true ||
     target.systemSshConnectionReuse === false ||
+    target.certificateFile != null ||
     unresolvedConfigBackedTarget ||
     (hasUserConfiguredControlMaster(options?.resolvedConfig) && options?.gssapiOnly !== true)
   )

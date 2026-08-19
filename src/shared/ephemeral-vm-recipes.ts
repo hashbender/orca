@@ -44,6 +44,8 @@ export const EphemeralVmRecipeSshTargetSchema = z
     port: z.number().int().min(1).max(65535),
     username: z.string(),
     identityFile: z.string().min(1).optional(),
+    certificateFile: z.string().min(1).optional(),
+    certificateRefreshCommand: z.string().min(1).optional(),
     identityAgent: z.string().min(1).optional(),
     identitiesOnly: z.boolean().optional(),
     proxyCommand: z.string().min(1).optional(),

@@ -25,13 +25,14 @@ import {
   buildEphemeralVmRecipeCleanupPayload
 } from '../ephemeral-vm-recipe-runner'
 import {
-  connectRuntimeOwnedSshTarget,
   disconnectRuntimeOwnedSshTarget,
   removeRuntimeOwnedSshTarget
 } from '../ephemeral-vm-runtime-ssh'
 import { getRuntimeRecipeContext } from './ephemeral-vm-recipe-context'
 import { invalidateRuntimeEnvironmentTransport } from './runtime-environments'
 import { attachEphemeralVmRuntimeToWorkspace } from '../ephemeral-vm-runtime-attachment'
+import { connectResumedEphemeralVmSsh } from '../ephemeral-vm-resume-ssh-connection'
+import { contextFromRuntime } from '../ephemeral-vm-runtime-recipe-context'
 
 export type EphemeralVmCleanupCommandResult = {
   runtimeId: string
@@ -227,21 +228,13 @@ export function registerEphemeralVmRuntimeHandlers(store: Store): void {
       }
       const connection = getEphemeralVmRecipeResultConnection(result.runtime.recipeResult)
       if (!result.skipped && connection.type === 'ssh') {
-        try {
-          const ssh = await connectRuntimeOwnedSshTarget({
-            runtimeId: result.runtime.id,
-            connection
-          })
-          return updateEphemeralVmRuntimeStatus(userDataPath, result.runtime.id, {
-            connectionMode: 'ssh',
-            sshTargetId: ssh.targetId
-          })
-        } catch (error) {
-          updateEphemeralVmRuntimeStatus(userDataPath, result.runtime.id, {
-            status: 'resume_failed'
-          })
-          throw error
-        }
+        return connectResumedEphemeralVmSsh({
+          userDataPath,
+          repoPath: recipeContext.repo.repo.path,
+          recipe: recipeContext.recipe,
+          runtime: result.runtime,
+          connection
+        })
       }
       return result.runtime
     }
@@ -254,14 +247,7 @@ export function registerEphemeralVmRuntimeHandlers(store: Store): void {
       const resolved = getRuntimeRecipeContext(store, userDataPath, args.runtimeId)
       const payload = buildEphemeralVmRecipeCleanupPayload({
         recipe: resolved.recipe,
-        context: {
-          instanceId: resolved.runtime.id,
-          recipeId: resolved.runtime.recipeId,
-          projectId: resolved.runtime.projectId,
-          workspaceId: resolved.runtime.workspaceId,
-          workspaceName: resolved.runtime.workspaceName,
-          repoPath: resolved.repo.repo.path
-        },
+        context: contextFromRuntime(resolved.repo.repo.path, resolved.runtime),
         recipeResult: resolved.runtime.recipeResult
       })
       const payloadJson = JSON.stringify(payload, null, 2)

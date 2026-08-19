@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CommandHandler } from '../dispatch'
-import { RuntimeClientError } from '../runtime-client'
+import { getDefaultUserDataPath, RuntimeClientError } from '../runtime-client'
 import { parseOrcaYaml } from '../../shared/orca-yaml'
 import {
   getEphemeralVmRecipeResultProjectRoot,
@@ -17,9 +17,11 @@ import {
 import { doctorEphemeralVmRecipe } from '../../shared/ephemeral-vm-recipe-doctor'
 import {
   runEphemeralVmRecipeCleanup,
-  runEphemeralVmRecipeStart
+  runEphemeralVmRecipeStart,
+  type EphemeralVmRecipeCleanupResult
 } from '../../shared/ephemeral-vm-recipe-runner'
 import type { OrcaVmRecipe } from '../../shared/orca-yaml-hook-types'
+import { listPersistedRecipeUserData } from '../../shared/ephemeral-vm-runtime-store'
 
 export const VM_HANDLERS: Record<string, CommandHandler> = {
   'vm recipe doctor': async ({ flags, cwd, json }) => {
@@ -144,8 +146,20 @@ async function doctorRecipeWithProvision(
     return baseline
   }
 
-  const start = await runEphemeralVmRecipeStart({ repoPath, recipe })
+  const start = await runEphemeralVmRecipeStart({
+    repoPath,
+    recipe,
+    persistedRecipeUserData: listPersistedRecipeUserData(getDefaultUserDataPath(), recipe.id)
+  })
   if (!start.ok) {
+    const cleanup = start.recipeResult
+      ? await runEphemeralVmRecipeCleanup({
+          repoPath,
+          recipe,
+          context: start.context,
+          recipeResult: start.recipeResult
+        })
+      : null
     return {
       ...baseline,
       ok: false,
@@ -156,10 +170,9 @@ async function doctorRecipeWithProvision(
           status: 'fail',
           message: start.error,
           remediation: buildProvisionFailureRemediation(start.stderr, start.stdout)
-        }
+        },
+        ...(cleanup ? [doctorCleanupCheck(cleanup)] : [])
       ],
-      // Why: the create script failed — hand the agent the complete output (not a
-      // tail) so it can see what the script printed and why parsing/exit failed.
       provisionTranscript: {
         provision: {
           exitCode: start.exitCode,
@@ -167,7 +180,8 @@ async function doctorRecipeWithProvision(
           stdout: capTranscriptStream(start.stdout),
           stderr: capTranscriptStream(start.stderr),
           parseError: start.error
-        }
+        },
+        ...doctorCleanupTranscript(cleanup)
       }
     }
   }
@@ -200,27 +214,7 @@ async function doctorRecipeWithProvision(
     context: start.context,
     recipeResult: start.result
   })
-  if (cleanup.skipped) {
-    checks.push({
-      id: 'recipe.destroy.run',
-      status: 'warn',
-      message: 'Destroy was skipped because destroy is disabled or missing.',
-      remediation: 'Destroy any provider resources created by the doctor run manually.'
-    })
-  } else if (cleanup.ok) {
-    checks.push({
-      id: 'recipe.destroy.run',
-      status: 'pass',
-      message: 'Destroy action ran successfully after provisioning.'
-    })
-  } else {
-    checks.push({
-      id: 'recipe.destroy.run',
-      status: 'fail',
-      message: cleanup.error ?? 'Destroy action failed after provisioning.',
-      remediation: 'Destroy provider resources manually, then fix the destroy action.'
-    })
-  }
+  checks.push(doctorCleanupCheck(cleanup))
 
   // Why: include both stages' full output even on success — the agent can confirm
   // pairing/teardown looked right, and diagnose a destroy failure without re-running.
@@ -231,16 +225,7 @@ async function doctorRecipeWithProvision(
       stdout: capTranscriptStream(start.stdout),
       stderr: capTranscriptStream(start.stderr)
     },
-    ...(cleanup.skipped
-      ? {}
-      : {
-          destroy: {
-            exitCode: cleanup.exitCode,
-            signal: cleanup.signal,
-            stdout: capTranscriptStream(cleanup.stdout),
-            stderr: capTranscriptStream(cleanup.stderr)
-          }
-        })
+    ...doctorCleanupTranscript(cleanup)
   }
 
   return {
@@ -248,6 +233,46 @@ async function doctorRecipeWithProvision(
     ok: checks.every((check) => check.status !== 'fail'),
     checks,
     provisionTranscript
+  }
+}
+
+function doctorCleanupCheck(cleanup: EphemeralVmRecipeCleanupResult): EphemeralVmRecipeDoctorCheck {
+  if (cleanup.skipped) {
+    return {
+      id: 'recipe.destroy.run',
+      status: 'warn',
+      message: 'Destroy was skipped because destroy is disabled or missing.',
+      remediation: 'Destroy any provider resources created by the doctor run manually.'
+    }
+  }
+  if (cleanup.ok) {
+    return {
+      id: 'recipe.destroy.run',
+      status: 'pass',
+      message: 'Destroy action ran successfully after the create attempt.'
+    }
+  }
+  return {
+    id: 'recipe.destroy.run',
+    status: 'fail',
+    message: cleanup.error ?? 'Destroy action failed after the create attempt.',
+    remediation: 'Destroy provider resources manually, then fix the destroy action.'
+  }
+}
+
+function doctorCleanupTranscript(
+  cleanup: EphemeralVmRecipeCleanupResult | null
+): Pick<ProvisionTranscript, 'destroy'> | Record<string, never> {
+  if (!cleanup || cleanup.skipped) {
+    return {}
+  }
+  return {
+    destroy: {
+      exitCode: cleanup.exitCode,
+      signal: cleanup.signal,
+      stdout: capTranscriptStream(cleanup.stdout),
+      stderr: capTranscriptStream(cleanup.stderr)
+    }
   }
 }
 

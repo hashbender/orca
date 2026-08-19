@@ -7,6 +7,8 @@ function lifecycleLabel(phase: VmRecipePreview['commands'][number]['phase']): st
   switch (phase) {
     case 'create':
       return translate('auto.components.settings.PluginVmRecipeConsentPreview.create', 'Create')
+    case 'adopt':
+      return translate('auto.components.settings.PluginVmRecipeConsentPreview.adopt', 'Adopt')
     case 'suspend':
       return translate('auto.components.settings.PluginVmRecipeConsentPreview.suspend', 'Suspend')
     case 'resume':
