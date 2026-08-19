@@ -4,6 +4,7 @@ import { JsonStringifyByteLimitError } from './node-bounded-json-stringify'
 import { readNodeFileSyncWithinLimit } from './node-bounded-file-reader'
 import { writeSecureJsonFileWithinLimit } from './bounded-secure-json-file'
 import { hardenExistingSecureFile } from './secure-file'
+import type { JsonValue } from './ephemeral-vm-recipes'
 import {
   featureEntryFromRuntime,
   featureIdentity,
@@ -49,6 +50,12 @@ export function getEphemeralVmRuntimeStorePath(userDataPath: string): string {
 
 export function listEphemeralVmRuntimes(userDataPath: string): EphemeralVmRuntimeRecord[] {
   return readEphemeralVmRuntimeStore(userDataPath).store.runtimes
+}
+
+export function listPersistedRecipeUserData(userDataPath: string, recipeId: string): JsonValue[] {
+  return listEphemeralVmRuntimes(userDataPath)
+    .filter((runtime) => runtime.recipeId === recipeId && runtime.status !== 'cleaned')
+    .flatMap((runtime) => (runtime.recipeResult.userData ? [runtime.recipeResult.userData] : []))
 }
 
 export function upsertEphemeralVmRuntime(

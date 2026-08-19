@@ -10922,12 +10922,12 @@
         },
         "PluginVmRecipeConsentPreview": {
           "create": "Create",
+          "adopt": "Adopt",
           "suspend": "Suspend",
           "resume": "Resume",
           "destroy": "Destroy",
           "heading": "VM recipe commands",
-          "commandLabel": "{{value0}} · {{value1}} command",
-          "adopt": "Adopt"
+          "commandLabel": "{{value0}} · {{value1}} command"
         },
         "pluginError": {
           "installManifestMissing": "No readable orca-plugin.json was found. Choose the plugin's root folder.",

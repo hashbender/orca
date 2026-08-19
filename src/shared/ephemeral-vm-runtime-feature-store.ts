@@ -156,10 +156,9 @@ export function featureEntryFromRuntime(
     runtime.recipeResult.schemaVersion === 2 ? runtime.recipeResult.checkoutMode : undefined
   const connection =
     'connection' in runtime.recipeResult ? runtime.recipeResult.connection : undefined
-  const resultSshCertificateFile =
-    connection?.type === 'ssh' ? connection.target.certificateFile : undefined
-  const resultSshCertificateRefreshCommand =
-    connection?.type === 'ssh' ? connection.target.certificateRefreshCommand : undefined
+  const sshTarget = connection?.type === 'ssh' ? connection.target : undefined
+  const resultSshCertificateFile = sshTarget?.certificateFile
+  const resultSshCertificateRefreshCommand = sshTarget?.certificateRefreshCommand
   if (
     !recipeCheckoutMode &&
     !resultCheckoutMode &&
@@ -201,42 +200,29 @@ function restoreRecipeResultFeatures(
   persisted: EphemeralVmRuntimeRecord['recipeResult'],
   feature: EphemeralVmRuntimeFeatureEntry
 ): EphemeralVmRuntimeRecord['recipeResult'] {
-  let result: EphemeralVmRuntimeRecord['recipeResult'] = feature.resultCheckoutMode
+  const result: EphemeralVmRuntimeRecord['recipeResult'] = feature.resultCheckoutMode
     ? { ...persisted, schemaVersion: 2, checkoutMode: feature.resultCheckoutMode }
     : persisted
+  const certificateFile = feature.resultSshCertificateFile
+  const certificateRefreshCommand = feature.resultSshCertificateRefreshCommand
   if (
-    feature.resultSshCertificateFile &&
-    'connection' in result &&
-    result.connection.type === 'ssh'
+    (!certificateFile && !certificateRefreshCommand) ||
+    !('connection' in result) ||
+    result.connection.type !== 'ssh'
   ) {
-    result = {
-      ...result,
-      connection: {
-        ...result.connection,
-        target: {
-          ...result.connection.target,
-          certificateFile: feature.resultSshCertificateFile
-        }
+    return result
+  }
+  return {
+    ...result,
+    connection: {
+      ...result.connection,
+      target: {
+        ...result.connection.target,
+        ...(certificateFile ? { certificateFile } : {}),
+        ...(certificateRefreshCommand ? { certificateRefreshCommand } : {})
       }
     }
   }
-  if (
-    feature.resultSshCertificateRefreshCommand &&
-    'connection' in result &&
-    result.connection.type === 'ssh'
-  ) {
-    result = {
-      ...result,
-      connection: {
-        ...result.connection,
-        target: {
-          ...result.connection.target,
-          certificateRefreshCommand: feature.resultSshCertificateRefreshCommand
-        }
-      }
-    }
-  }
-  return result
 }
 
 export function runtimeFeaturesEqual(

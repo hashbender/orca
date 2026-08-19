@@ -202,6 +202,18 @@ describe('runEphemeralVmRecipeStart', () => {
       stderr: 'boom\n'
     })
   })
+
+  it('bounds persisted recipe data before spawning', async () => {
+    const repoPath = makeRepo()
+
+    await expect(
+      runEphemeralVmRecipeStart({
+        repoPath,
+        recipe: { id: 'cloud-sandbox', name: 'Cloud Sandbox', create: 'unused' },
+        persistedRecipeUserData: [{ value: 'x'.repeat(9 * 1024) }]
+      })
+    ).rejects.toThrow('exceeds the 8 KiB process environment limit')
+  })
 })
 
 describe('runEphemeralVmRecipeCleanup', () => {

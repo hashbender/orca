@@ -35,49 +35,45 @@ export function getEphemeralVmRecipeResultWarnings(
   return warnings
 }
 
+// `"key" : "value"` pairs inside diagnostic text; group 1 is everything up to the value.
+const JSON_STRING_PAIR_PATTERN = /("((?:\\[\s\S]|[^"\\])*)"\s*:\s*)"(?:\\[\s\S]|[^"\\])*"/g
+const DIAGNOSTIC_SECRET_KEY_PATTERN =
+  /^(?:pairingCode|deviceToken|publicKeyB64|identityFile|certificateFile|certificateRefreshCommand|identityAgent|proxyCommand)$/i
+
 export function redactEphemeralVmRecipeDiagnosticText(text: string): string {
   if (!text) {
     return text
   }
-  const parsed = redactDiagnosticJson(text)
-  return stripCredentialsFromMessage(parsed ?? text)
+  return stripCredentialsFromMessage(redactDiagnosticJson(text) ?? text)
     .replace(/orca:\/\/pair\?code=[A-Za-z0-9_-]+/g, 'orca://pair?code=[redacted]')
-    .replace(
-      /("(?:pairingCode|deviceToken|publicKeyB64|token|secret|password|apiKey|accessToken|identityFile|certificateFile|certificateRefreshCommand|identityAgent|proxyCommand)"\s*:\s*)"(?:\\[\s\S]|[^"\\])*"/gi,
-      '$1"[redacted]"'
+    .replace(JSON_STRING_PAIR_PATTERN, (match, prefix: string, key: string) =>
+      isDiagnosticSecretKey(decodeJsonString(key)) ? `${prefix}"[redacted]"` : match
     )
 }
 
+// Whole-document JSON catches escaped values that the fallback text pass cannot safely parse.
 function redactDiagnosticJson(text: string): string | null {
+  const first = text.trimStart()[0]
+  if (first !== '{' && first !== '[') {
+    return null
+  }
   try {
-    return JSON.stringify(redactDiagnosticJsonValue(JSON.parse(text) as JsonValue))
+    return JSON.stringify(redactJsonValue(JSON.parse(text) as JsonValue, isDiagnosticSecretKey))
   } catch {
     return null
   }
 }
 
-function redactDiagnosticJsonValue(value: JsonValue): JsonValue {
-  if (Array.isArray(value)) {
-    return value.map(redactDiagnosticJsonValue)
+function decodeJsonString(value: string): string {
+  try {
+    return JSON.parse(`"${value}"`) as string
+  } catch {
+    return value
   }
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, entry]) => [
-        key,
-        isDiagnosticSecretKey(key) ? '[redacted]' : redactDiagnosticJsonValue(entry)
-      ])
-    )
-  }
-  return value
 }
 
 function isDiagnosticSecretKey(key: string): boolean {
-  return (
-    isSecretKey(key) ||
-    /^(pairingCode|deviceToken|publicKeyB64|identityFile|certificateFile|certificateRefreshCommand|identityAgent|proxyCommand)$/i.test(
-      key
-    )
-  )
+  return isSecretKey(key) || DIAGNOSTIC_SECRET_KEY_PATTERN.test(key)
 }
 
 export function redactEphemeralVmRecipeResultForDiagnostics(
@@ -160,21 +156,27 @@ function isLocalOrPrivateHostname(hostname: string): boolean {
   )
 }
 
-function redactJsonObject(value: Record<string, JsonValue>): Record<string, JsonValue> {
+function redactJsonObject(
+  value: Record<string, JsonValue>,
+  isSecret: (key: string) => boolean = isSecretKey
+): Record<string, JsonValue> {
   return Object.fromEntries(
     Object.entries(value).map(([key, entry]) => [
       key,
-      isSecretKey(key) ? '[redacted]' : redactJsonValue(entry)
+      isSecret(key) ? '[redacted]' : redactJsonValue(entry, isSecret)
     ])
   )
 }
 
-function redactJsonValue(value: JsonValue): JsonValue {
+function redactJsonValue(
+  value: JsonValue,
+  isSecret: (key: string) => boolean = isSecretKey
+): JsonValue {
   if (Array.isArray(value)) {
-    return value.map(redactJsonValue)
+    return value.map((entry) => redactJsonValue(entry, isSecret))
   }
   if (value && typeof value === 'object') {
-    return redactJsonObject(value)
+    return redactJsonObject(value, isSecret)
   }
   return value
 }

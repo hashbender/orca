@@ -24,7 +24,10 @@ describe('Tenki provisioned Git source', () => {
 
   it.each([
     'https://example.com/repo.git?access_token=secret',
-    'https://example.com/repo.git#access_token=secret'
+    'https://example.com/repo.git#access_token=secret',
+    'ssh://git:secret@example.com/repo.git',
+    'ssh://git@example.com/repo.git?access_token=secret',
+    'ssh://git@example.com/repo.git#access_token=secret'
   ])('rejects credential-bearing URL components in %s', (source) => {
     expect(() => normalizePublicRepoUrl(source)).toThrow('public HTTPS Git remote')
   })

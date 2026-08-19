@@ -296,6 +296,9 @@ describe('parseEphemeralVmRecipeResult', () => {
         '{"certificateRefreshCommand":"provider \\"secret-token\\" refresh","ok":true}'
       )
     ).toBe('{"certificateRefreshCommand":"[redacted]","ok":true}')
+    expect(redactEphemeralVmRecipeDiagnosticText('prefix {"to\\u006ben":"secret"}')).toBe(
+      'prefix {"to\\u006ben":"[redacted]"}'
+    )
     expect(
       redactEphemeralVmRecipeDiagnosticText(
         'clone https://recipe-user:recipe-token@git.example.com/team/repo.git'

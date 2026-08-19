@@ -40,7 +40,7 @@ describe('Tenki allocation journal', () => {
     await expect(listRecoverableAllocations(options)).resolves.toEqual([])
   })
 
-  it('recovers an unadopted handoff after its Orca parent exits', async () => {
+  it('recovers an orphaned handoff after its Orca parent exits', async () => {
     const options = await journalOptions()
     await recordSandboxAllocation(SESSION_ID, options)
     await markSandboxAllocation(SESSION_ID, 'handoff', options)

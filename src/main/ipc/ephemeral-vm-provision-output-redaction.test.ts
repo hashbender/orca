@@ -42,7 +42,7 @@ afterEach(() => {
 })
 
 describe('ephemeral VM provision output redaction', () => {
-  it('withholds stdout events until split secret values can be redacted', async () => {
+  it('withholds output until split secret values can be redacted', async () => {
     const userDataPath = temporaryDirectory('orca-vm-output-user-data-')
     const repoPath = temporaryDirectory('orca-vm-output-repo-')
     getPathMock.mockReturnValue(userDataPath)
@@ -53,6 +53,8 @@ describe('ephemeral VM provision output redaction', () => {
       [
         `process.stdout.write('{"certificateFile":"/private/')`,
         "setTimeout(() => process.stdout.write('certificate.pub\"}'), 10)",
+        `process.stderr.write('{"token":"sec')`,
+        "setTimeout(() => process.stderr.write('ret\"}'), 10)",
         'setTimeout(() => process.exit(1), 20)'
       ].join('\n')
     )
@@ -79,6 +81,15 @@ describe('ephemeral VM provision output redaction', () => {
     expect(sender.send).not.toHaveBeenCalledWith(
       'ephemeralVm:provisionEvent',
       expect.objectContaining({ stream: 'stdout' })
+    )
+    expect(sender.send).toHaveBeenCalledWith('ephemeralVm:provisionEvent', {
+      provisionId: 'provision-1',
+      stream: 'stderr',
+      chunk: '{"token":"[redacted]"}'
+    })
+    expect(sender.send).not.toHaveBeenCalledWith(
+      'ephemeralVm:provisionEvent',
+      expect.objectContaining({ chunk: expect.stringContaining('secret') })
     )
   })
 })

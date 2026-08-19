@@ -1,9 +1,12 @@
 import { execFile } from 'node:child_process'
-import { chmod, copyFile, mkdir, rename } from 'node:fs/promises'
-import { dirname, isAbsolute } from 'node:path'
+import { chmod, copyFile, rename } from 'node:fs/promises'
+import { isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { removeSandboxSessionState, sessionCertificatePath } from './tenki-sandbox-allocation.mjs'
+import {
+  ensurePrivateSessionDirectory,
+  sessionCertificatePath
+} from './tenki-sandbox-allocation.mjs'
 import {
   assertSessionId,
   quoteCommandToken,
@@ -17,18 +20,17 @@ const RECIPE_SCRIPT_PATH = fileURLToPath(new URL('./tenki-sandbox-recipe.mjs', i
 
 export async function buildRecipeResult(sessionId, projectRoot, options = {}) {
   assertSessionId(sessionId)
-  const ssh = await readSshDescriptor(sessionId, options)
-  const certificateFile = await persistCertificate(sessionId, ssh.certificateFile, options)
+  const ssh = await persistCurrentCertificate(sessionId, options)
   const target = {
     label: `Tenki ${sessionId.slice(0, 8)}`,
     host: `tenki-${sessionId}`,
     port: ssh.port,
     username: ssh.username,
     identityFile: ssh.identityFile,
-    certificateFile,
-    certificateRefreshCommand: buildRefreshCommand(sessionId, options),
+    certificateFile: ssh.certificateFile,
+    certificateRefreshCommand: buildRecipeCommand('refresh', sessionId, options),
     identitiesOnly: true,
-    proxyCommand: buildProxyCommand(sessionId, options),
+    proxyCommand: buildRecipeCommand('proxy', sessionId, options),
     relayGracePeriodSeconds: 0
   }
   if (options.preflight !== false) {
@@ -42,32 +44,25 @@ export async function buildRecipeResult(sessionId, projectRoot, options = {}) {
   }
 }
 
-export async function removePersistedCertificate(sessionId, options = {}) {
-  await removeSandboxSessionState(sessionId, options)
-}
-
-export function buildProxyCommand(sessionId, options = {}) {
-  assertSessionId(sessionId)
-  const command = options.command || resolveTenkiCommand(options.env)
-  return [process.execPath, RECIPE_SCRIPT_PATH, 'proxy', sessionId, command]
-    .map((token) => quoteCommandToken(token, options.platform))
-    .join(' ')
-}
-
-export function buildRefreshCommand(sessionId, options = {}) {
-  assertSessionId(sessionId)
-  const command = options.command || resolveTenkiCommand(options.env)
-  return [process.execPath, RECIPE_SCRIPT_PATH, 'refresh', sessionId, command]
-    .map((token) => quoteCommandToken(token, options.platform))
-    .join(' ')
-}
-
 export async function refreshCertificate(sessionId, options = {}) {
-  const ssh = await readSshDescriptor(assertSessionId(sessionId), options)
-  return persistCertificate(sessionId, ssh.certificateFile, options)
+  assertSessionId(sessionId)
+  return (await persistCurrentCertificate(sessionId, options)).certificateFile
 }
 
-export async function readSshDescriptor(sessionId, options) {
+function buildRecipeCommand(mode, sessionId, options) {
+  const command = options.command || resolveTenkiCommand(options.env)
+  return [process.execPath, RECIPE_SCRIPT_PATH, mode, sessionId, command]
+    .map((token) => quoteCommandToken(token, options.platform))
+    .join(' ')
+}
+
+async function persistCurrentCertificate(sessionId, options) {
+  const ssh = await readSshDescriptor(sessionId, options)
+  const certificateFile = await persistCertificate(sessionId, ssh.certificateFile, options)
+  return { ...ssh, certificateFile }
+}
+
+async function readSshDescriptor(sessionId, options) {
   const value = await (options.runJson || runTenkiJson)(
     ['sandbox', 'ssh-command', '--json', '--session', sessionId],
     options
@@ -92,12 +87,12 @@ export async function readSshDescriptor(sessionId, options) {
   return { username, port, identityFile, certificateFile }
 }
 
-async function persistCertificate(sessionId, sourcePath, options = {}) {
+async function persistCertificate(sessionId, sourcePath, options) {
   const targetPath = sessionCertificatePath(sessionId, options)
   const temporaryPath = `${targetPath}.${process.pid}.tmp`
-  await mkdir(dirname(targetPath), { recursive: true, mode: 0o700 })
-  await chmod(dirname(targetPath), 0o700)
+  await ensurePrivateSessionDirectory(sessionId, options)
   await copyFile(sourcePath, temporaryPath)
+  // Why: copyFile inherits the source certificate's mode.
   await chmod(temporaryPath, 0o600)
   await rename(temporaryPath, targetPath)
   return targetPath

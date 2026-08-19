@@ -6,35 +6,36 @@ const MAX_PROVIDER_OUTPUT_BYTES = 2 * 1024 * 1024
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000
 const SESSION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const ALLOWED_ENV_NAMES = new Set([
+  'APPDATA',
+  'COMSPEC',
+  'HOME',
+  'HTTPS_PROXY',
+  'HTTP_PROXY',
+  'LANG',
+  'LOCALAPPDATA',
+  'NO_PROXY',
+  'PATH',
+  'PATHEXT',
+  'SSL_CERT_DIR',
+  'SSL_CERT_FILE',
+  'SYSTEMROOT',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'USERPROFILE',
+  'XDG_CONFIG_HOME'
+])
+
 export function sanitizeTenkiEnvironment(source = process.env) {
-  const allowedNames = new Set([
-    'APPDATA',
-    'COMSPEC',
-    'HOME',
-    'HTTPS_PROXY',
-    'HTTP_PROXY',
-    'LANG',
-    'LOCALAPPDATA',
-    'NO_PROXY',
-    'PATH',
-    'PATHEXT',
-    'SSL_CERT_DIR',
-    'SSL_CERT_FILE',
-    'SYSTEMROOT',
-    'TEMP',
-    'TMP',
-    'TMPDIR',
-    'USERPROFILE',
-    'XDG_CONFIG_HOME'
-  ])
   return Object.fromEntries(
-    Object.entries(source).filter(
-      ([name, value]) =>
+    Object.entries(source).filter(([name, value]) => {
+      const upper = name.toUpperCase()
+      return (
         typeof value === 'string' &&
-        (allowedNames.has(name.toUpperCase()) ||
-          name.toUpperCase().startsWith('LC_') ||
-          name.toUpperCase().startsWith('TENKI_'))
-    )
+        (ALLOWED_ENV_NAMES.has(upper) || upper.startsWith('LC_') || upper.startsWith('TENKI_'))
+      )
+    })
   )
 }
 
@@ -55,7 +56,7 @@ export async function runTenkiJson(args, options = {}) {
   }
 }
 
-export async function runTenki(args, options = {}) {
+async function runTenki(args, options = {}) {
   const command = options.command || resolveTenkiCommand(options.env)
   try {
     const result = await execFileAsync(command, args, {
@@ -116,7 +117,7 @@ export function sessionIdFromJson(value) {
 
 export function quoteCommandToken(value, platform = process.platform) {
   if (value.includes('\0') || value.includes('\r') || value.includes('\n')) {
-    throw new Error('Proxy command tokens cannot contain control characters.')
+    throw new Error('Command tokens cannot contain control characters.')
   }
   if (platform === 'win32') {
     return `"${value.replaceAll('%', '%%').replaceAll('"', '""')}"`

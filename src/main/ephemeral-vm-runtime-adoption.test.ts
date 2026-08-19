@@ -79,8 +79,8 @@ function writeStartScript(path: string): void {
   writeFileSync(
     path,
     [
-      "const adopted = JSON.parse(process.env.ORCA_VM_ADOPTED_RECIPE_USER_DATA || '[]')",
-      "if (adopted[0]?.providerResourceId !== 'existing-provider-id') process.exit(10)",
+      "const persisted = JSON.parse(process.env.ORCA_VM_PERSISTED_RECIPE_USER_DATA || '[]')",
+      "if (persisted[0]?.providerResourceId !== 'existing-provider-id') process.exit(10)",
       `console.log(${JSON.stringify(JSON.stringify(sshResult('/workspace/new', 'new-provider-id')))})`
     ].join('\n')
   )

@@ -1,7 +1,7 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getProvisionedRootResumeIntegrityError } from './ephemeral-vm-resume-integrity'
 import { ensureFreshSshCertificate } from './ssh/ssh-certificate-refresh'
 import {
@@ -17,6 +17,7 @@ const SESSION_ID = '018f62b8-4bcc-7c87-a877-32d9bd9ab92a'
 const tempDirs: string[] = []
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -70,13 +71,11 @@ describe.skipIf(process.platform === 'win32')('Tenki recipe process contract', (
     })
     const firstCertificate = readFileSync(startedConnection.target.certificateFile!, 'utf8')
     utimesSync(startedConnection.target.certificateFile!, new Date(0), new Date(0))
-    await withEnvironment(
-      {
-        TENKI_FAKE_STATE: fixture.providerStatePath,
-        TENKI_ORCA_STATE_ROOT: fixture.sessionRoot
-      },
-      () => ensureFreshSshCertificate({ ...startedConnection.target, id: 'tenki-contract-target' })
-    )
+    // Why: the refresh command is a child process that reads Tenki state from process.env.
+    vi.stubEnv('TENKI_FAKE_STATE', fixture.providerStatePath)
+    vi.stubEnv('TENKI_ORCA_STATE_ROOT', fixture.sessionRoot)
+    await ensureFreshSshCertificate({ ...startedConnection.target, id: 'tenki-contract-target' })
+    vi.unstubAllEnvs()
     expect(readFileSync(startedConnection.target.certificateFile!, 'utf8')).not.toBe(
       firstCertificate
     )
@@ -132,25 +131,6 @@ describe.skipIf(process.platform === 'win32')('Tenki recipe process contract', (
     expect(JSON.parse(readFileSync(fixture.providerStatePath, 'utf8')).status).toBe('TERMINATED')
   })
 })
-
-async function withEnvironment<T>(
-  values: Record<string, string>,
-  run: () => Promise<T>
-): Promise<T> {
-  const previous = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]))
-  Object.assign(process.env, values)
-  try {
-    return await run()
-  } finally {
-    for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) {
-        delete process.env[key]
-      } else {
-        process.env[key] = value
-      }
-    }
-  }
-}
 
 function createFakeTenkiFixture(): {
   dir: string

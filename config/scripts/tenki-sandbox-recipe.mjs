@@ -1,13 +1,10 @@
 import { resolve } from 'node:path'
-import {
-  buildRecipeResult,
-  refreshCertificate,
-  removePersistedCertificate
-} from './tenki-sandbox-connection.mjs'
+import { buildRecipeResult, refreshCertificate } from './tenki-sandbox-connection.mjs'
 import {
   listRecoverableAllocations,
   markSandboxAllocation,
-  recordSandboxAllocation
+  recordSandboxAllocation,
+  removeSandboxSessionState
 } from './tenki-sandbox-allocation.mjs'
 import { assertSupportedPlatform, buildCreateArgs } from './tenki-sandbox-configuration.mjs'
 import { provisionRepository, resolveProvisionSource } from './tenki-sandbox-git.mjs'
@@ -22,6 +19,7 @@ import {
 const MAX_LIFECYCLE_INPUT_BYTES = 1024 * 1024
 const SESSION_POLL_ATTEMPTS = 180
 const SESSION_POLL_INTERVAL_MS = 1_000
+const TERMINAL_STATUSES = new Set(['FAILED', 'TERMINATED', 'STOPPED'])
 
 export async function createSandbox(options = {}) {
   const env = options.env || process.env
@@ -30,7 +28,6 @@ export async function createSandbox(options = {}) {
   const resolveSource = options.resolveSource || resolveProvisionSource
   const provision = options.provision || provisionRepository
   const buildResult = options.buildResult || buildRecipeResult
-  const removeCertificate = options.removeCertificate || removePersistedCertificate
   if (env.ORCA_RECIPE_RESULT_SCHEMA_VERSION !== '2') {
     throw new Error('The Tenki recipe requires Orca provisioned-root schema version 2.')
   }
@@ -43,38 +40,30 @@ export async function createSandbox(options = {}) {
       ...options,
       ownerPid: process.pid
     })
-    await waitForSessionStatus(sessionId, ['RUNNING'], options)
+    await waitForSessionStatus(sessionId, 'RUNNING', options)
     process.stderr.write(`Tenki sandbox ${sessionId.slice(0, 8)} is running.\n`)
     const projectRoot = await provision(sessionId, source, options)
     return await buildResult(sessionId, projectRoot, options)
   } catch (error) {
-    const cleanupError = await terminateSession(sessionId, options).catch((failure) => failure)
-    if (cleanupError instanceof Error) {
-      await markSandboxAllocation(sessionId, 'cleanup_failed', {
-        ...options,
-        ownerPid: process.pid,
-        lastError: cleanupError.message
-      }).catch(() => undefined)
+    const cleanupError = await terminateAndForgetSession(sessionId, {
+      ...options,
+      ownerPid: process.pid
+    }).catch((failure) => failure)
+    if (cleanupError !== undefined) {
       throw new Error(
-        `${errorMessage(error)} Cleanup of Tenki sandbox ${sessionId} also failed: ${cleanupError.message}`
+        `${errorMessage(error)} Cleanup of Tenki sandbox ${sessionId} also failed: ${errorMessage(cleanupError)}`
       )
     }
-    await removeCertificate(sessionId, options).catch(() => undefined)
     throw error
   }
 }
 
 export async function suspendSandbox(payload, options = {}) {
   const sessionId = sessionIdFromPayload(payload, 'suspend')
-  const runJson = options.runJson || runTenkiJson
-  const current = sessionStatus(
-    await runJson(['sandbox', 'get', '--json', '--session', sessionId], options)
-  )
-  if (current === 'PAUSED') {
+  if ((await getSessionStatus(sessionId, options)) === 'PAUSED') {
     return
   }
-  await runJson(['sandbox', 'pause', '--json', '--session', sessionId], options)
-  await waitForSessionStatus(sessionId, ['PAUSED'], options)
+  await pauseSession(sessionId, options)
   process.stderr.write(`Paused Tenki sandbox ${sessionId.slice(0, 8)}.\n`)
 }
 
@@ -108,34 +97,20 @@ export async function resumeSandbox(payload, options = {}) {
 }
 
 async function compensateFailedResume(sessionId, options) {
-  const runJson = options.runJson || runTenkiJson
-  let status
-  try {
-    status = sessionStatus(
-      await runJson(['sandbox', 'get', '--json', '--session', sessionId], options)
-    )
-  } catch {
-    status = 'UNKNOWN'
-  }
-  if (status === 'PAUSED' || ['FAILED', 'TERMINATED', 'STOPPED'].includes(status)) {
+  const status = await getSessionStatus(sessionId, options).catch(() => 'UNKNOWN')
+  if (status === 'PAUSED' || TERMINAL_STATUSES.has(status)) {
     return
   }
-  await runJson(['sandbox', 'pause', '--json', '--session', sessionId], options)
-  await waitForSessionStatus(sessionId, ['PAUSED'], options)
+  await pauseSession(sessionId, options)
 }
 
 export async function destroySandbox(payload, options = {}) {
   const sessionId = sessionIdFromPayload(payload, 'destroy')
   try {
-    await terminateSession(sessionId, options)
+    await terminateAndForgetSession(sessionId, options)
   } catch (error) {
-    await markSandboxAllocation(sessionId, 'cleanup_failed', {
-      ...options,
-      lastError: errorMessage(error)
-    }).catch(() => undefined)
     throw new Error(`Could not terminate Tenki sandbox ${sessionId}: ${errorMessage(error)}`)
   }
-  await (options.removeCertificate || removePersistedCertificate)(sessionId, options)
   process.stderr.write(`Terminated Tenki sandbox ${sessionId.slice(0, 8)}.\n`)
 }
 
@@ -149,34 +124,28 @@ export function sessionIdFromPayload(payload, expectedMode) {
   return assertSessionId(payload.recipeResult.userData.sessionId)
 }
 
-export async function waitForSessionStatus(sessionId, expectedStatuses, options = {}) {
-  const runJson = options.runJson || runTenkiJson
-  const expected = new Set(expectedStatuses)
-  const terminal = new Set(['FAILED', 'TERMINATED', 'STOPPED'])
+export async function waitForSessionStatus(sessionId, expectedStatus, options = {}) {
   const attempts = options.pollAttempts || SESSION_POLL_ATTEMPTS
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const value = await runJson(['sandbox', 'get', '--json', '--session', sessionId], options)
-    const status = sessionStatus(value)
-    if (expected.has(status)) {
+    const status = await getSessionStatus(sessionId, options)
+    if (status === expectedStatus) {
       return status
     }
-    if (terminal.has(status)) {
+    if (TERMINAL_STATUSES.has(status)) {
       throw new Error(`Tenki sandbox ${sessionId} entered terminal state ${status}.`)
     }
     if (attempt + 1 < attempts) {
       await (options.sleep || delay)(options.pollIntervalMs || SESSION_POLL_INTERVAL_MS)
     }
   }
-  throw new Error(
-    `Tenki sandbox ${sessionId} did not reach ${expectedStatuses.join(' or ')} before timeout.`
-  )
+  throw new Error(`Tenki sandbox ${sessionId} did not reach ${expectedStatus} before timeout.`)
 }
 
 export async function recoverAbandonedAllocations(options = {}) {
   const allocations = await (options.listRecoverable || listRecoverableAllocations)(options)
-  const adoptedSessionIds = sessionIdsFromAdoptedUserData(options.env || process.env)
+  const persistedSessionIds = sessionIdsFromPersistedUserData(options.env || process.env)
   for (const allocation of allocations) {
-    if (adoptedSessionIds.has(allocation.sessionId)) {
+    if (persistedSessionIds.has(allocation.sessionId)) {
       await (options.markAllocation || markSandboxAllocation)(
         allocation.sessionId,
         'published',
@@ -185,14 +154,8 @@ export async function recoverAbandonedAllocations(options = {}) {
       continue
     }
     try {
-      await terminateSession(allocation.sessionId, options)
-      await (options.removeCertificate || removePersistedCertificate)(allocation.sessionId, options)
+      await terminateAndForgetSession(allocation.sessionId, { ...options, ownerPid: process.pid })
     } catch (error) {
-      await markSandboxAllocation(allocation.sessionId, 'cleanup_failed', {
-        ...options,
-        ownerPid: process.pid,
-        lastError: errorMessage(error)
-      }).catch(() => undefined)
       throw new Error(
         `Could not recover Tenki sandbox ${allocation.sessionId}: ${errorMessage(error)}`
       )
@@ -200,8 +163,8 @@ export async function recoverAbandonedAllocations(options = {}) {
   }
 }
 
-export function sessionIdsFromAdoptedUserData(env) {
-  const text = env.ORCA_VM_ADOPTED_RECIPE_USER_DATA
+export function sessionIdsFromPersistedUserData(env) {
+  const text = env.ORCA_VM_PERSISTED_RECIPE_USER_DATA
   if (!text) {
     return new Set()
   }
@@ -209,10 +172,10 @@ export function sessionIdsFromAdoptedUserData(env) {
   try {
     values = JSON.parse(text)
   } catch {
-    throw new Error('Orca provided invalid adopted recipe user data.')
+    throw new Error('Orca provided invalid persisted recipe user data.')
   }
   if (!Array.isArray(values)) {
-    throw new Error('Orca provided invalid adopted recipe user data.')
+    throw new Error('Orca provided invalid persisted recipe user data.')
   }
   return new Set(
     values
@@ -221,11 +184,41 @@ export function sessionIdsFromAdoptedUserData(env) {
   )
 }
 
-async function terminateSession(sessionId, options) {
-  await (options.runJson || runTenkiJson)(
-    ['sandbox', 'terminate', '--json', '--session', sessionId],
+async function getSessionStatus(sessionId, options) {
+  const value = await (options.runJson || runTenkiJson)(
+    ['sandbox', 'get', '--json', '--session', sessionId],
     options
   )
+  const status = value?.status ?? value?.state ?? value?.session?.status ?? value?.sandbox?.status
+  if (typeof status !== 'string' || !status.trim()) {
+    throw new Error('Tenki returned a sandbox record without a status.')
+  }
+  return status.trim().toUpperCase()
+}
+
+async function pauseSession(sessionId, options) {
+  await (options.runJson || runTenkiJson)(
+    ['sandbox', 'pause', '--json', '--session', sessionId],
+    options
+  )
+  await waitForSessionStatus(sessionId, 'PAUSED', options)
+}
+
+// A failed terminate keeps the exact UUID recoverable in a cleanup_failed journal.
+async function terminateAndForgetSession(sessionId, options) {
+  try {
+    await (options.runJson || runTenkiJson)(
+      ['sandbox', 'terminate', '--json', '--session', sessionId],
+      options
+    )
+  } catch (error) {
+    await markSandboxAllocation(sessionId, 'cleanup_failed', {
+      ...options,
+      lastError: errorMessage(error)
+    }).catch(() => undefined)
+    throw error
+  }
+  await (options.removeCertificate || removeSandboxSessionState)(sessionId, options)
 }
 
 async function readLifecyclePayload() {
@@ -242,16 +235,6 @@ async function readLifecyclePayload() {
     throw new Error('Tenki lifecycle payload is not valid JSON.')
   }
 }
-
-function sessionStatus(value) {
-  const status = value?.status ?? value?.state ?? value?.session?.status ?? value?.sandbox?.status
-  if (typeof status !== 'string' || !status.trim()) {
-    throw new Error('Tenki returned a sandbox record without a status.')
-  }
-  return status.trim().toUpperCase()
-}
-
-export { assertSupportedPlatform, buildCreateArgs }
 
 function delay(milliseconds) {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds))
@@ -280,11 +263,11 @@ async function main() {
     ownerPid: recipeParentProcessId(process.env)
   }
   if (mode === 'proxy') {
-    runTenkiProxy(assertSessionId(sessionId), options)
+    runTenkiProxy(sessionId, options)
     return
   }
   if (mode === 'refresh') {
-    await refreshCertificate(assertSessionId(sessionId), options)
+    await refreshCertificate(sessionId, options)
     return
   }
   if (mode === 'create') {

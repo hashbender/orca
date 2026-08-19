@@ -4,9 +4,10 @@ import { join } from 'node:path'
 import { assertSessionId } from './tenki-sandbox-process.mjs'
 
 const ALLOCATION_FILE = 'allocation.json'
+const ALLOCATION_STATES = ['pending', 'handoff', 'published', 'cleanup_failed']
+const RECOVERABLE_STATES = ['pending', 'handoff', 'cleanup_failed']
 
 export async function recordSandboxAllocation(sessionId, options = {}) {
-  assertSessionId(sessionId)
   await writeAllocation(
     {
       version: 1,
@@ -47,28 +48,25 @@ export async function listRecoverableAllocations(options = {}) {
   }
   const allocations = []
   for (const entry of entries) {
-    if (!entry.isDirectory()) {
-      continue
-    }
-    const allocation = await readAllocation(entry.name, options).catch(() => null)
-    if (
-      allocation &&
-      ['pending', 'handoff', 'cleanup_failed'].includes(allocation.state) &&
-      !isProcessAlive(allocation.ownerPid)
-    ) {
-      allocations.push(allocation)
+    if (entry.isDirectory()) {
+      allocations.push(await readAllocation(entry.name, options).catch(() => null))
     }
   }
-  return allocations.sort((left, right) => left.createdAt - right.createdAt)
+  return allocations
+    .filter(
+      (allocation) =>
+        allocation &&
+        RECOVERABLE_STATES.includes(allocation.state) &&
+        !isProcessAlive(allocation.ownerPid)
+    )
+    .sort((left, right) => left.createdAt - right.createdAt)
 }
 
 export async function removeSandboxSessionState(sessionId, options = {}) {
-  assertSessionId(sessionId)
   await rm(sessionStateDirectory(sessionId, options), { recursive: true, force: true })
 }
 
 export function sessionCertificatePath(sessionId, options = {}) {
-  assertSessionId(sessionId)
   return join(sessionStateDirectory(sessionId, options), 'identity-cert.pub')
 }
 
@@ -77,8 +75,15 @@ export function sessionStateDirectory(sessionId, options = {}) {
   return join(allocationRoot(options), sessionId)
 }
 
+/** Why chmod after mkdir: mkdir's mode is umask-subject and skipped for an existing directory. */
+export async function ensurePrivateSessionDirectory(sessionId, options = {}) {
+  const directory = sessionStateDirectory(sessionId, options)
+  await mkdir(directory, { recursive: true, mode: 0o700 })
+  await chmod(directory, 0o700)
+  return directory
+}
+
 async function readAllocation(sessionId, options) {
-  assertSessionId(sessionId)
   const value = JSON.parse(
     await readFile(join(sessionStateDirectory(sessionId, options), ALLOCATION_FILE), 'utf8')
   )
@@ -86,7 +91,7 @@ async function readAllocation(sessionId, options) {
     value?.version !== 1 ||
     value?.provider !== 'tenki' ||
     value?.sessionId !== sessionId ||
-    !['pending', 'handoff', 'published', 'cleanup_failed'].includes(value?.state) ||
+    !ALLOCATION_STATES.includes(value?.state) ||
     !Number.isInteger(value?.ownerPid) ||
     !Number.isFinite(value?.createdAt)
   ) {
@@ -96,14 +101,10 @@ async function readAllocation(sessionId, options) {
 }
 
 async function writeAllocation(value, options) {
-  const directory = sessionStateDirectory(value.sessionId, options)
-  const path = join(directory, ALLOCATION_FILE)
+  const directory = await ensurePrivateSessionDirectory(value.sessionId, options)
   const temporaryPath = join(directory, `.allocation-${process.pid}-${Date.now()}.tmp`)
-  await mkdir(directory, { recursive: true, mode: 0o700 })
-  await chmod(directory, 0o700)
   await writeFile(temporaryPath, `${JSON.stringify(value)}\n`, { mode: 0o600 })
-  await chmod(temporaryPath, 0o600)
-  await rename(temporaryPath, path)
+  await rename(temporaryPath, join(directory, ALLOCATION_FILE))
 }
 
 function allocationRoot(options) {

@@ -1,5 +1,3 @@
-import type { JsonValue } from '../shared/ephemeral-vm-recipes'
-import { listEphemeralVmRuntimes } from '../shared/ephemeral-vm-runtime-store'
 import { runEphemeralVmRecipeAdopt } from './ephemeral-vm-recipe-runner'
 import {
   persistProvisionedEphemeralVmRuntime,
@@ -9,12 +7,6 @@ import type {
   ProvisionEphemeralVmRuntimeArgs,
   ProvisionEphemeralVmRuntimeResult
 } from './ephemeral-vm-runtime-service'
-
-export function listAdoptedRecipeUserData(userDataPath: string, recipeId: string): JsonValue[] {
-  return listEphemeralVmRuntimes(userDataPath)
-    .filter((runtime) => runtime.recipeId === recipeId && runtime.status !== 'cleaned')
-    .flatMap((runtime) => (runtime.recipeResult.userData ? [runtime.recipeResult.userData] : []))
-}
 
 export async function persistAdoptedEphemeralVmRuntime(
   args: ProvisionEphemeralVmRuntimeArgs,

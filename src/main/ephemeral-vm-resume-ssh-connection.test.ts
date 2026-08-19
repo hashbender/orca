@@ -46,7 +46,8 @@ describe('resumed ephemeral VM SSH connection', () => {
     await expect(connectResumedEphemeralVmSsh(fixture.args)).rejects.toThrow(
       'SSH unavailable Re-suspend failed: Suspend exited with code 17.'
     )
-    expect(listEphemeralVmRuntimes(fixture.userDataPath)[0]?.status).toBe('suspend_failed')
+    // Why: a failed re-suspend keeps the runtime resume-eligible, like the recipe-resume path.
+    expect(listEphemeralVmRuntimes(fixture.userDataPath)[0]?.status).toBe('resume_failed')
   })
 })
 

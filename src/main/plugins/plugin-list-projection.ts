@@ -7,7 +7,10 @@ import { pluginPanelTabKey } from '../../shared/plugins/plugin-manifest'
 import type { PluginLockfile } from '../../shared/plugins/plugin-install-lockfile'
 import { isInvalidDiscoveredPlugin } from './plugin-discovery'
 import type { PluginService } from './plugin-service'
-import { listPluginVmRecipeCommands } from '../../shared/plugins/plugin-vm-recipe-artifact'
+import {
+  listPluginVmRecipeCommands,
+  type PluginVmRecipeCommand
+} from '../../shared/plugins/plugin-vm-recipe-artifact'
 import type { PluginCommandAliasActionId } from '../../shared/plugins/plugin-command-actions'
 import {
   isOfficialMarketplaceGitSource,
@@ -69,7 +72,7 @@ export type PluginListEntry = {
     id: string
     name: string
     description?: string
-    commands: { phase: 'create' | 'adopt' | 'suspend' | 'resume' | 'destroy'; command: string }[]
+    commands: PluginVmRecipeCommand[]
   }[]
   restarts: number
   blockedByKillList?: { reason: string; advisoryUrl?: string }

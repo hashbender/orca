@@ -2,7 +2,7 @@ import type { OrcaVmRecipe } from '../shared/orca-yaml-hook-types'
 import { updateEphemeralVmRuntimeStatus } from '../shared/ephemeral-vm-runtime-store'
 import type { EphemeralVmRuntimeRecord } from '../shared/ephemeral-vm-runtimes'
 import type { EphemeralVmRecipeConnection } from '../shared/ephemeral-vm-recipes'
-import { suspendEphemeralVmRuntime } from './ephemeral-vm-runtime-service'
+import { compensateFailedEphemeralVmResume } from './ephemeral-vm-resume-compensation'
 import { connectRuntimeOwnedSshTarget } from './ephemeral-vm-runtime-ssh'
 
 export async function connectResumedEphemeralVmSsh(args: {
@@ -22,19 +22,11 @@ export async function connectResumedEphemeralVmSsh(args: {
       sshTargetId: ssh.targetId
     })
   } catch (error) {
-    const primaryError = error instanceof Error ? error.message : String(error)
-    const compensation = await suspendEphemeralVmRuntime({
-      userDataPath: args.userDataPath,
-      repoPath: args.repoPath,
-      recipe: args.recipe,
-      runtimeId: args.runtime.id
-    }).catch((failure) => ({
-      ok: false as const,
-      error: failure instanceof Error ? failure.message : String(failure)
-    }))
-    if (!compensation.ok) {
-      throw new Error(`${primaryError} Re-suspend failed: ${compensation.error}`)
-    }
-    throw error
+    const compensation = await compensateFailedEphemeralVmResume(
+      args,
+      args.runtime,
+      error instanceof Error ? error.message : String(error)
+    )
+    throw new Error(compensation.error, { cause: error })
   }
 }

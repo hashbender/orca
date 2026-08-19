@@ -2,16 +2,15 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { assertSupportedPlatform, buildCreateArgs } from './tenki-sandbox-configuration.mjs'
 import {
   adoptSandbox,
-  assertSupportedPlatform,
-  buildCreateArgs,
   createSandbox,
   destroySandbox,
   recoverAbandonedAllocations,
   recipeParentProcessId,
   resumeSandbox,
-  sessionIdsFromAdoptedUserData,
+  sessionIdsFromPersistedUserData,
   sessionIdFromPayload,
   suspendSandbox,
   waitForSessionStatus
@@ -264,7 +263,7 @@ describe('Tenki sandbox recipe lifecycle', () => {
       .mockResolvedValueOnce({ status: 'FAILED' })
 
     await expect(
-      waitForSessionStatus(SESSION_ID, ['PAUSED'], {
+      waitForSessionStatus(SESSION_ID, 'PAUSED', {
         runJson,
         sleep: vi.fn(async () => undefined),
         pollAttempts: 2
@@ -295,7 +294,7 @@ describe('Tenki sandbox recipe lifecycle', () => {
 
     await recoverAbandonedAllocations({
       env: {
-        ORCA_VM_ADOPTED_RECIPE_USER_DATA: JSON.stringify([
+        ORCA_VM_PERSISTED_RECIPE_USER_DATA: JSON.stringify([
           { provider: 'tenki', sessionId: SESSION_ID }
         ])
       },
@@ -339,10 +338,10 @@ describe('Tenki sandbox recipe lifecycle', () => {
     expect(secondRunJson.mock.calls.map(([args]) => args[1])).not.toContain('terminate')
   })
 
-  it('fails closed on invalid durable adoption data', () => {
-    expect(() => sessionIdsFromAdoptedUserData({ ORCA_VM_ADOPTED_RECIPE_USER_DATA: '{' })).toThrow(
-      'invalid adopted recipe user data'
-    )
+  it('fails closed on invalid persisted runtime data', () => {
+    expect(() =>
+      sessionIdsFromPersistedUserData({ ORCA_VM_PERSISTED_RECIPE_USER_DATA: '{' })
+    ).toThrow('invalid persisted recipe user data')
   })
 
   it('fails before allocation on native Windows', () => {

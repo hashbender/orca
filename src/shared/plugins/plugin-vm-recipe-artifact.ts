@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { ORCA_VM_RECIPE_ID_PATTERN, ORCA_VM_RECIPE_ID_RULE } from '../orca-yaml'
 import type { OrcaVmRecipe } from '../orca-yaml-hook-types'
+import type { EphemeralVmRecipeMode } from '../ephemeral-vm-recipe-process'
 
 const recipeCommandSchema = z
   .string()
@@ -34,7 +35,7 @@ const pluginVmRecipeArtifactSchema = z
   })
 
 export type PluginVmRecipeCommand = {
-  phase: 'create' | 'adopt' | 'suspend' | 'resume' | 'destroy'
+  phase: EphemeralVmRecipeMode
   command: string
 }
 

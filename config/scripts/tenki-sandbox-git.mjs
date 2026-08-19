@@ -1,10 +1,12 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { runTenkiJson } from './tenki-sandbox-process.mjs'
+import { quoteCommandToken, runTenkiJson } from './tenki-sandbox-process.mjs'
 
 const execFileAsync = promisify(execFile)
 const COMMIT_PATTERN = /^[0-9a-f]{40,64}$/i
 const SAFE_REF_PATTERN = /^(?!-)[^\0\r\n\s~^:?*\\]+$/
+const PUBLIC_HTTPS_REMOTE_ERROR =
+  'Tenki provisioned-root currently requires a public HTTPS Git remote.'
 
 export async function resolveProvisionSource(env = process.env, cwd = process.cwd()) {
   const explicit = {
@@ -47,7 +49,7 @@ export async function provisionRepository(sessionId, source, options = {}) {
   return projectRoot
 }
 
-export async function runRemoteCommand(sessionId, script, options = {}) {
+async function runRemoteCommand(sessionId, script, options = {}) {
   const value = await runTenkiJson(
     [
       'sandbox',
@@ -79,24 +81,20 @@ export function normalizePublicRepoUrl(value) {
   const scp = value.match(/^git@([^:]+):(.+)$/)
   if (scp) {
     normalized = `https://${scp[1]}/${scp[2]}`
-  } else if (value.startsWith('ssh://')) {
-    let sshUrl
-    try {
-      sshUrl = new URL(value)
-    } catch {
-      throw new Error('Tenki provisioned-root currently requires a public HTTPS Git remote.')
-    }
+  } else if (value.startsWith('ssh://') && URL.canParse(value)) {
+    const sshUrl = new URL(value)
     if (sshUrl.port) {
       throw new Error('SSH remotes with explicit ports require an explicit public HTTPS remote.')
     }
+    if (sshUrl.password || sshUrl.search || sshUrl.hash) {
+      throw new Error(PUBLIC_HTTPS_REMOTE_ERROR)
+    }
     normalized = `https://${sshUrl.hostname}${sshUrl.pathname}`
   }
-  let parsed
-  try {
-    parsed = new URL(normalized)
-  } catch {
-    throw new Error('Tenki provisioned-root currently requires a public HTTPS Git remote.')
+  if (!URL.canParse(normalized)) {
+    throw new Error(PUBLIC_HTTPS_REMOTE_ERROR)
   }
+  const parsed = new URL(normalized)
   if (
     parsed.protocol !== 'https:' ||
     parsed.username ||
@@ -104,7 +102,7 @@ export function normalizePublicRepoUrl(value) {
     parsed.search ||
     parsed.hash
   ) {
-    throw new Error('Tenki provisioned-root currently requires a public HTTPS Git remote.')
+    throw new Error(PUBLIC_HTTPS_REMOTE_ERROR)
   }
   return parsed.toString()
 }
@@ -126,8 +124,10 @@ function assertCompleteSource(source) {
 }
 
 async function resolveDoctorSource(cwd) {
-  const repoUrl = await readGit(cwd, ['config', '--get', 'remote.origin.url'])
-  const remoteHead = await readGit(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
+  const [repoUrl, remoteHead] = await Promise.all([
+    readGit(cwd, ['config', '--get', 'remote.origin.url']),
+    readGit(cwd, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
+  ])
   const remoteBranch = remoteHead.replace(/^origin\//, '')
   const head = await readGit(cwd, ['rev-parse', `origin/${remoteBranch}^{commit}`])
   return normalizeSource({
@@ -156,9 +156,7 @@ async function readGit(cwd, args) {
   }
 }
 
+// Remote scripts always run under the sandbox's POSIX `sh`, whatever the local platform.
 function quotePosix(value) {
-  if (value.includes('\0') || value.includes('\r') || value.includes('\n')) {
-    throw new Error('Remote command values cannot contain control characters.')
-  }
-  return `'${value.replaceAll("'", "'\\''")}'`
+  return quoteCommandToken(value, 'linux')
 }

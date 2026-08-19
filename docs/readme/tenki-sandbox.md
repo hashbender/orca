@@ -16,8 +16,9 @@ selected Git commit inside it, and connects through Orca's existing SSH runtime.
 Provider authentication stays in Tenki's local config. The recipe passes only a narrow environment
 allowlist to the Tenki CLI and persists only the sandbox UUID plus a public SSH certificate copy.
 Allocation journals live under `~/.orca/tenki-sessions/<uuid>/allocation.json`; interrupted creates
-are terminated by exact UUID before the next create. Orca acknowledges ownership only after its
-runtime record is durable; persisted runtimes are reconciled before orphan recovery. A cleanup
+are terminated by exact UUID before the next create. The recipe hands allocation ownership to the
+Orca process, then acknowledges the journal after its runtime record is durable. Persisted runtimes
+are also reconciled before orphan recovery. A cleanup
 failure keeps that journal and prints the full UUID for manual recovery with
 `tenki sandbox terminate <uuid>`.
 
@@ -52,6 +53,3 @@ pnpm exec orca vm recipe doctor tenki-sandbox --repo-path . --provision --json
 The live doctor creates and then terminates a paid sandbox. A normal workspace can be suspended,
 resumed with a refreshed SSH certificate, and destroyed from Orca. Cleanup always targets the exact
 sandbox UUID; it never removes sessions by tag or name.
-
-The workspace picker reads recipes from the project's primary checkout. Until this branch is merged,
-validate it with doctor or register this worktree as a separate Orca project.
